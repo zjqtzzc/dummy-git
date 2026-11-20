@@ -1,8 +1,8 @@
 {
-  "name": "dummy-git",
-  "displayName": "Dummy Git",
-  "description": "不用记命令的 Git：JetBrains 式图形化操作，点两下就完事。",
-  "version": "0.1.4",
+  "name": "make-idea-great-again",
+  "displayName": "Make Idea Great Again",
+  "description": "面向 VS Code 的 Git 图形工作台：浏览提交历史、管理分支与 Stash，并完成提交、同步和冲突处理。",
+  "version": "0.1.5",
   "publisher": "zhouzice",
   "license": "MIT",
   "preview": true,
@@ -50,14 +50,14 @@
       "activitybar": [
         {
           "id": "dummyGitSidebar",
-          "title": "Dummy Git",
+          "title": "Make Idea Great Again",
           "icon": "resources/log.svg"
         }
       ],
       "panel": [
         {
           "id": "dummyGit",
-          "title": "Dummy Git",
+          "title": "Make Idea Great Again",
           "icon": "resources/log.svg"
         }
       ]

@@ -66,7 +66,7 @@
 
 ## 5. 出问题时
 
-1. 先拿日志：「输出」→ Dummy Git。日志怎么记见 `CLAUDE.md` G。
+1. 先拿日志：「输出」→ Make Idea Great Again。日志怎么记见 `CLAUDE.md` G。
 2. 先看开头那行运行环境：git 版本、远程类型（容器、SSH、WSL）、系统。只在某些机器上出的问题，多半出在这里。
 3. 怀疑是 git 版本差异的，用 `pnpm test:old-git` 复现；确认了就记进 `tech/traps.md`。
 4. 用对方的真实数据跑一遍我们的代码，再下结论；不靠推测。

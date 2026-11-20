@@ -55,7 +55,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     error: (text) => channel.error(tagged(text)),
     warn: (text) => channel.warn(tagged(text)),
     show: async (summary) => {
-      const pick = await vscode.window.showErrorMessage(`Dummy Git: ${summary}`, "Show Output");
+      const pick = await vscode.window.showErrorMessage(
+        `Make Idea Great Again: ${summary}`,
+        "Show Output",
+      );
       if (pick !== undefined) channel.show();
     },
   });

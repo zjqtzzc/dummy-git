@@ -6,7 +6,7 @@ import type { Activity } from "./activity.js";
 import { branchStatus } from "./branchStatus.js";
 
 const TOGGLE_LOG = "dummyGit.toggleLogPanel";
-const TOGGLE_HINT = "Show / hide the Dummy Git log";
+const TOGGLE_HINT = "Show / hide the Make Idea Great Again log";
 
 /**
  * 状态栏左侧：当前分支及同步状态（`branchStatus.ts`），点一下开 Log 面板，再点一下关。

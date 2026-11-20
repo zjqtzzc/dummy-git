@@ -1,4 +1,4 @@
-# Dummy Git
+# Make Idea Great Again
 
 不用记命令的 Git。照 JetBrains IDEA 的 Git 工具窗口：底部是 Log，侧栏是 Commit。
 
