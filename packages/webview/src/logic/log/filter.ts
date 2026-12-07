@@ -1,4 +1,9 @@
-import { assertNever, type CommitSkeleton, type PickedAuthor } from "@dummy-git/shared";
+import {
+  assertNever,
+  type CommitSkeleton,
+  type Contact,
+  type PickedAuthor,
+} from "@dummy-git/shared";
 
 /** Log 的过滤条件。几种条件取交集；没有的条件就是不按它过滤。 */
 
@@ -17,22 +22,64 @@ export enum DateRange {
   Month = "month",
 }
 
-/** 按分支过滤：只看这一个分支的历史。 */
-export interface BranchFilter {
+export enum BranchFilterKind {
+  /** 一个具体的分支。 */
+  Ref = "ref",
+  /** 全部本地分支，连同它们的上游。 */
+  Local = "local",
+}
+
+/**
+ * 按分支过滤的一项。`Local` 只记「是这一项」，不记当时有哪些分支：每次取到 refs 后现算
+ * （`branchTree.ts` 的 `resolveBranchRefs`），之后新建、删除的本地分支、改了的上游都跟着变。
+ */
+export type BranchFilter = RefFilter | { readonly kind: BranchFilterKind.Local };
+
+/** 一个具体的分支。 */
+export interface RefFilter {
+  readonly kind: BranchFilterKind.Ref;
   /** 完整引用名（`refs/heads/x`、`refs/remotes/origin/x`），交给骨架命令当起点。 */
   readonly ref: string;
   /** 给人看的（`x`、`origin/x`）。 */
   readonly name: string;
 }
 
+/** 按钮与提示里写这一项的字。 */
+export function branchName(branch: BranchFilter): string {
+  switch (branch.kind) {
+    case BranchFilterKind.Ref:
+      return branch.name;
+    case BranchFilterKind.Local:
+      return "Local";
+    default:
+      return assertNever(branch, "branchName");
+  }
+}
+
+/**
+ * 这组分支条件的内容，用来判断条件变了没有：去重、排序，选的顺序不同、条件一样得到同一组，
+ * 页面不会因此重取骨架。
+ */
+export function branchKey(branches: readonly BranchFilter[]): string[] {
+  const keys = branches.map((b) => (b.kind === BranchFilterKind.Ref ? b.ref : b.kind));
+  return [...new Set(keys)].sort();
+}
+
+/** 两项是不是同一个。 */
+export function sameBranchFilter(a: BranchFilter, b: BranchFilter): boolean {
+  return a.kind === BranchFilterKind.Ref
+    ? b.kind === BranchFilterKind.Ref && a.ref === b.ref
+    : b.kind === BranchFilterKind.Local;
+}
+
 export interface LogFilter {
-  /** 分支不在 `applyFilter` 里筛：它换的是骨架的起点，骨架整个重取。 */
-  readonly branch?: BranchFilter;
+  /** 只看这几个分支的历史（并集），不存空数组。分支不在 `applyFilter` 里筛：它换的是骨架的起点，骨架整个重取。 */
+  readonly branches?: readonly BranchFilter[];
   readonly date?: DateRange;
   /** 搜索框里的字：按说明文字或 hash 前缀找。空着就是不按它过滤，不存空串。 */
   readonly text?: string;
-  /** 作者（User 按钮选的）。 */
-  readonly author?: PickedAuthor;
+  /** 作者（User 按钮选的），多人取并集；不存空数组。 */
+  readonly authors?: readonly PickedAuthor[];
   /** 改过这个目录或文件（Paths 按钮选的），相对仓库根。 */
   readonly path?: string;
 }
@@ -83,10 +130,10 @@ function secondsOf(range: DateRange): number {
 /** 有没有任何条件在生效。 */
 export function isFiltering(filter: LogFilter): boolean {
   return (
-    filter.branch !== undefined ||
+    filter.branches !== undefined ||
     filter.date !== undefined ||
     filter.text !== undefined ||
-    filter.author !== undefined ||
+    filter.authors !== undefined ||
     filter.path !== undefined
   );
 }
@@ -123,10 +170,10 @@ const SAVED_DATE: Readonly<Record<DateRange, string>> = {
 
 export function saveFilter(filter: LogFilter): unknown {
   return {
-    ...(filter.branch === undefined ? {} : { branch: { ...filter.branch } }),
+    ...(filter.branches === undefined ? {} : { branches: filter.branches.map(saveBranch) }),
     ...(filter.date === undefined ? {} : { date: SAVED_DATE[filter.date] }),
     ...(filter.text === undefined ? {} : { text: filter.text }),
-    ...(filter.author === undefined ? {} : { author: { ...filter.author } }),
+    ...(filter.authors === undefined ? {} : { authors: filter.authors.map(saveAuthor) }),
     ...(filter.path === undefined ? {} : { path: filter.path }),
   };
 }
@@ -137,31 +184,123 @@ export function restoreFilter(saved: unknown): LogFilter {
   const savedDate = Reflect.get(saved, "date");
   const date = Object.values(DateRange).find((range) => SAVED_DATE[range] === savedDate);
   const text = Reflect.get(saved, "text");
-  const author = restoreAuthor(Reflect.get(saved, "author"));
+  const authors = restoreAuthors(Reflect.get(saved, "authors"));
   const path = Reflect.get(saved, "path");
-  const branch = restoreBranch(Reflect.get(saved, "branch"));
+  const branches = restoreBranches(Reflect.get(saved, "branches"));
   return {
-    ...(branch === undefined ? {} : { branch }),
+    ...(branches === undefined ? {} : { branches }),
     ...(date === undefined ? {} : { date }),
     ...(typeof text === "string" && text !== "" ? { text } : {}),
-    ...(author === undefined ? {} : { author }),
+    ...(authors === undefined ? {} : { authors }),
     ...(typeof path === "string" && path !== "" ? { path } : {}),
   };
 }
 
-function restoreBranch(saved: unknown): BranchFilter | undefined {
-  if (typeof saved !== "object" || saved === null) return undefined;
-  const ref = Reflect.get(saved, "ref");
-  const name = Reflect.get(saved, "name");
-  return typeof ref === "string" && typeof name === "string" ? { ref, name } : undefined;
+/** 存进 `viewState` 的写法。 */
+const SAVED_BRANCH_KIND: Readonly<Record<BranchFilterKind, string>> = {
+  [BranchFilterKind.Ref]: "ref",
+  [BranchFilterKind.Local]: "local",
+};
+
+function saveBranch(branch: BranchFilter): unknown {
+  switch (branch.kind) {
+    case BranchFilterKind.Ref:
+      return { kind: SAVED_BRANCH_KIND[branch.kind], ref: branch.ref, name: branch.name };
+    case BranchFilterKind.Local:
+      return { kind: SAVED_BRANCH_KIND[branch.kind] };
+    default:
+      return assertNever(branch, "saveBranch");
+  }
 }
 
-function restoreAuthor(saved: unknown): PickedAuthor | undefined {
-  if (typeof saved !== "object" || saved === null) return undefined;
-  const name = Reflect.get(saved, "name");
-  const email = Reflect.get(saved, "email");
-  const me = Reflect.get(saved, "me");
-  return typeof name === "string" && typeof email === "string" && typeof me === "boolean"
-    ? { name, email, me }
-    : undefined;
+function restoreBranches(saved: unknown): BranchFilter[] | undefined {
+  if (!Array.isArray(saved)) return undefined;
+  const branches = saved.flatMap((item): BranchFilter[] => {
+    if (typeof item !== "object" || item === null) return [];
+    const kind = Reflect.get(item, "kind");
+    if (kind === SAVED_BRANCH_KIND[BranchFilterKind.Local])
+      return [{ kind: BranchFilterKind.Local }];
+    const ref = Reflect.get(item, "ref");
+    const name = Reflect.get(item, "name");
+    return kind === SAVED_BRANCH_KIND[BranchFilterKind.Ref] &&
+      typeof ref === "string" &&
+      typeof name === "string"
+      ? [{ kind: BranchFilterKind.Ref, ref, name }]
+      : [];
+  });
+  return branches.length === 0 ? undefined : branches;
+}
+
+function saveAuthor(author: PickedAuthor): unknown {
+  return {
+    name: author.name,
+    me: author.me,
+    contacts: author.contacts.map(({ name, email }) => ({ name, email })),
+  };
+}
+
+function restoreAuthors(saved: unknown): PickedAuthor[] | undefined {
+  if (!Array.isArray(saved)) return undefined;
+  const authors = saved.flatMap((item): PickedAuthor[] => {
+    if (typeof item !== "object" || item === null) return [];
+    const name = Reflect.get(item, "name");
+    const me = Reflect.get(item, "me");
+    const contacts = restoreContacts(Reflect.get(item, "contacts"));
+    return typeof name === "string" && typeof me === "boolean" && contacts !== undefined
+      ? [{ name, me, contacts }]
+      : [];
+  });
+  return authors.length === 0 ? undefined : authors;
+}
+
+function restoreContacts(saved: unknown): Contact[] | undefined {
+  if (!Array.isArray(saved)) return undefined;
+  const contacts = saved.flatMap((item): Contact[] => {
+    if (typeof item !== "object" || item === null) return [];
+    const name = Reflect.get(item, "name");
+    const email = Reflect.get(item, "email");
+    return typeof name === "string" && typeof email === "string" ? [{ name, email }] : [];
+  });
+  return contacts.length === 0 ? undefined : contacts;
+}
+
+/**
+ * 作者条件交给 git 的身份：所有选中的人的每一对，去掉重复，排好序。
+ * 排序让「选的顺序不同、人一样」得到同一个条件，页面不会因此重查。
+ */
+export function authorContacts(authors: readonly PickedAuthor[]): Contact[] {
+  const byKey = new Map<string, Contact>();
+  for (const { contacts } of authors) {
+    for (const { name, email } of contacts) byKey.set(`${name}\0${email}`, { name, email });
+  }
+  return [...byKey].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, contact]) => contact);
+}
+
+/** 每个值最多这么多个字符，超了截断。 */
+const MAX_VALUE_CHARS = 20;
+
+/** 过滤栏按钮上的值：写出来的字，和悬停提示（全部值的完整写法）。 */
+export interface FilterLabel {
+  readonly text: string;
+  readonly tooltip: string;
+}
+
+/**
+ * 四个按钮共用的写法：第一个值，后面接 ` +N`（只有一个值时不接）。每个值最多 `MAX_VALUE_CHARS` 个字符
+ * （按字符数，中文、emoji 算一个），超了截成前 19 个加 `…`。提示是全部值用 `, ` 隔开，不截断；
+ * `full` 缺席时用 `values`（路径按钮上只写最后一段，提示里写完整路径）。
+ */
+export function filterLabel(
+  values: readonly string[],
+  full: readonly string[] = values,
+): FilterLabel {
+  const first = Array.from(values[0] ?? "");
+  const shown =
+    first.length > MAX_VALUE_CHARS
+      ? `${first.slice(0, MAX_VALUE_CHARS - 1).join("")}…`
+      : first.join("");
+  return {
+    text: values.length > 1 ? `${shown} +${values.length - 1}` : shown,
+    tooltip: full.join(", "),
+  };
 }

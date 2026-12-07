@@ -7,6 +7,7 @@ import {
   IndexStage,
   MessageKind,
   OperationKind,
+  type PickedAuthor,
   PushTagMode,
   RefKind,
 } from "@dummy-git/shared";
@@ -37,6 +38,7 @@ const NO_UI: HandlerUi = {
   choose: () => Promise.reject(new Error("测试里不该弹选择")),
   notify: () => undefined,
   pick: () => Promise.reject(new Error("测试里不该弹选择框")),
+  pickMany: () => Promise.reject(new Error("测试里不该弹多选框")),
   openDialog: () => {
     throw new Error("测试里不该开对话框");
   },
@@ -1243,45 +1245,118 @@ describe("handlers.pick", () => {
   });
 });
 
+describe("handlers.pickMany", () => {
+  afterAll(cleanupTempRepos);
+
+  it("把标题、选项与预选的序号交给多选框，返回勾选的序号；取消是 null", async () => {
+    const repo = makeTempRepo("pick-many");
+    const run = async (answer: number[] | undefined) => {
+      const repository = new Repository(plainLocation(repo), cli);
+      const asked: { title: string; items: readonly PickItem[]; picked: ReadonlySet<number> }[] =
+        [];
+      const ui: HandlerUi = {
+        ...NO_UI,
+        pickMany: async (title, items, picked) => {
+          asked.push({ title, items, picked });
+          return answer;
+        },
+      };
+      try {
+        const result = await createHandlers(repository, ui).pickMany({
+          title: "T",
+          items: ["a", "b"],
+          picked: [1],
+        });
+        return { result, asked };
+      } finally {
+        repository.dispose();
+      }
+    };
+    expect(await run([0, 1])).toEqual({
+      result: [0, 1],
+      asked: [{ title: "T", items: [{ label: "a" }, { label: "b" }], picked: new Set([1]) }],
+    });
+    expect((await run([])).result).toEqual([]);
+    expect((await run(undefined)).result).toBeNull();
+  });
+});
+
 describe("handlers.pickAuthor", () => {
   afterAll(cleanupTempRepos);
-  const pickAuthor = async (path: string, answer: number | undefined) => {
+  /** `answer` 是多选框里勾的序号；`asked` 收下选择框问的东西。 */
+  const pickAuthor = async (
+    path: string,
+    answer: number[] | undefined,
+    selected: readonly PickedAuthor[] = [],
+  ) => {
     const repository = new Repository(plainLocation(path), cli);
-    const ui: HandlerUi = { ...NO_UI, pick: async () => answer };
+    const asked: { items: readonly PickItem[]; picked: ReadonlySet<number> }[] = [];
+    const ui: HandlerUi = {
+      ...NO_UI,
+      pickMany: async (_title, items, picked) => {
+        asked.push({ items, picked });
+        return answer;
+      },
+    };
     try {
       const hashes = git(path, ["log", "--format=%H"]).trim().split("\n");
-      return await createHandlers(repository, ui).pickAuthor({ repo: path, hashes });
+      const result = await createHandlers(repository, ui).pickAuthor({
+        repo: path,
+        hashes,
+        selected,
+      });
+      return { result, asked };
     } finally {
       repository.dispose();
     }
   };
+  /** Ann 用了两个邮箱、Bob 一个；配置里的「我」（t）一次也没提交过。 */
   const scene = () => {
     const repo = makeTempRepo("pick-author");
-    for (let i = 0; i < 2; i++) {
+    const commitAs = (name: string, email: string) =>
       git(repo, [
         "-c",
-        "user.name=Ann",
+        `user.name=${name}`,
         "-c",
-        "user.email=",
+        `user.email=${email}`,
         "commit",
         "-q",
         "--allow-empty",
         "-m",
         "a",
       ]);
-    }
+    commitAs("Ann Lee", "ann@x");
+    commitAs("Ann Lee", "ann@x");
+    commitAs("A. Lee", "ann@x");
+    commitAs("Bob", "bob@x");
     return repo;
   };
 
-  it("选中的交回名字、邮箱与是不是 Me；取消是 null", async () => {
+  it("同一个人（邮箱相同）合成一项，Me 排第一；选中的交回每一个身份", async () => {
+    const { result, asked } = await pickAuthor(scene(), [0, 1]);
+    expect(asked[0]?.items.map((item) => item.label)).toEqual(["Me", "Ann Lee", "Bob"]);
+    expect(asked[0]?.items[1]?.description).toBe("ann@x  3 commits");
+    expect(result).toEqual([
+      { name: "t", me: true, contacts: [{ name: "t", email: "t@example.com" }] },
+      {
+        name: "Ann Lee",
+        me: false,
+        contacts: [
+          { name: "Ann Lee", email: "ann@x" },
+          { name: "A. Lee", email: "ann@x" },
+        ],
+      },
+    ]);
+  });
+
+  it("已选的预先勾上；一个都没勾是空数组；取消是 null", async () => {
     const repo = scene();
-    expect(await pickAuthor(repo, 0)).toEqual({
-      name: "t",
-      email: "t@example.com",
-      me: true,
-    });
-    expect(await pickAuthor(repo, 1)).toEqual({ name: "Ann", email: "", me: false });
-    expect(await pickAuthor(repo, undefined)).toBeNull();
+    const ann = { name: "Ann Lee", me: false, contacts: [{ name: "A. Lee", email: "ann@x" }] };
+    const me = { name: "t", me: true, contacts: [{ name: "t", email: "t@example.com" }] };
+    const { asked } = await pickAuthor(repo, [], [ann, me]);
+    expect([...(asked[0]?.picked ?? [])].sort()).toEqual([0, 1]);
+    expect((await pickAuthor(repo, [])).result).toEqual([]);
+    expect((await pickAuthor(repo, undefined)).result).toBeNull();
   });
 });
 

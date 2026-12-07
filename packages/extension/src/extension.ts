@@ -27,7 +27,7 @@ import { registerMenuCommands } from "./vscode/menu.js";
 import { openMergeEditor } from "./vscode/mergeEditor.js";
 import { describeStartup, discoverRepositories, StartupKind } from "./vscode/open.js";
 import { openFile } from "./vscode/openFile.js";
-import { pick } from "./vscode/pick.js";
+import { pick, pickMany } from "./vscode/pick.js";
 import { notify, withProgress } from "./vscode/progress.js";
 import { registerRevisionFileSystem } from "./vscode/revisionFileSystem.js";
 import { StatusBar } from "./vscode/statusBar.js";
@@ -88,6 +88,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       openFile,
       openMergeEditor,
       pick,
+      pickMany,
       withProgress: (title, task, done) => withProgress(activity, title, task, done),
       openDialog: (dialog, subject, title) => dialogs?.open(dialog, subject, title),
       closeDialog: (dialog) => dialogs?.close(dialog),

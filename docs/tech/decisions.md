@@ -160,3 +160,13 @@ codicon 的照抄版（Clear、History 等）不用搬，codicon 字体本来就
 ## 标签页对话框先不抽共用部分（2026-10-27）
 
 推送、改说明、Rollback、右键 Stash 四处都用编辑器标签页对话框（`product/features/dialogs.md`）。第三种出现时本该抽打开命令和「标签 + 控件」那一行，第四种出现仍不抽。触发条件见 `product/backlog.md`「技术债」。
+
+## 作者「同一个人」只有一条两两比较规则（2026-12-07）
+
+名字键或邮箱键（`@` 前那段）有一个相同（`shared/identity.ts` 的 `samePerson`），User 选择框分组、Me、My Commits 高亮共用；规则细节见 `product/features/log.md`「作者」。放 `shared/` 是因为扩展（分组）和页面（高亮）要完全相同的判断，且是纯函数，不是映射表。
+照 IDEA 拿邮箱 `@` 前那段当键；曾否决（`ivan@a.com`、`ivan@b.com` 会撞），实测同一个人常有同前缀的不同邮箱，改回。否决只在「我」上再按完整邮箱滤一遍（IDEA 的 `resolveCurrentUser`）：Me 和别人该用同一条规则。否决合并传递（A~B、B~C 则 A~C）：结果取决于谁先当锚点，且「是不是同一个人」会有两套规则。否决骨架刷新时重新解析选中的人：要多跑一条取作者的命令。
+
+## 多个分支过滤：一条 `merge-base`、一次取骨架（2026-12-07）
+
+起点就是选中的分支，`log` 与 `merge-base --all HEAD` 都直接给多个。`merge-base` 多参数的语义用随机提交图实测（见 `product/features/log.md`「Current Branch 怎么算」），不用逐个分支各跑一次再合并。
+否决左栏回车也过滤：回车是键盘选中后的操作，过滤会重取一万条，误触代价大；只留双击。否决左栏加「追加到现有过滤」的修饰键：想自己搭配用 Branch 按钮的多选框，不引入新的点击约定。

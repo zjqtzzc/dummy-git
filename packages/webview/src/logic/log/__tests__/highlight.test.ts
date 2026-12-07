@@ -64,10 +64,11 @@ describe("rowHighlight", () => {
 describe("isMine", () => {
   const me = { name: "Ann", email: "ann@x" };
 
-  it("名字和邮箱都相等才是", () => {
+  it("名字或邮箱是同一个人就是", () => {
     expect(isMine({ name: "Ann", email: "ann@x" }, me)).toBe(true);
-    expect(isMine({ name: "Ann", email: "ann@y" }, me)).toBe(false);
-    expect(isMine({ name: "ann", email: "ann@x" }, me)).toBe(false);
+    expect(isMine({ name: "Ann", email: "ann@y" }, me)).toBe(true);
+    expect(isMine({ name: "ann", email: "ann@x" }, me)).toBe(true);
+    expect(isMine({ name: "Bob", email: "bob@y" }, me)).toBe(false);
   });
 
   it("没有「我」时都不是", () => {

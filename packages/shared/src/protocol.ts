@@ -4,7 +4,8 @@ import type { DialogKind } from "./dialog.js";
 import type { DiffOpenMode, DiffSide } from "./diff.js";
 import type { GitDomain } from "./domain.js";
 import type { GitErrorCode } from "./error.js";
-import type { MatchCondition, PickedAuthor } from "./match.js";
+import type { PickedAuthor } from "./identity.js";
+import type { MatchCondition } from "./match.js";
 import type { OngoingOperation } from "./operation.js";
 import type { PushTagMode } from "./push.js";
 import type { Ref } from "./ref.js";
@@ -61,17 +62,17 @@ export interface Commands {
   };
   /** 全量骨架：每条只有 hash / parents / at，用来排图和定位。 */
   getSkeleton: {
-    /** `branch`：按分支过滤时只走这一个分支（完整引用名，`refs/` 开头）。`order`：排序。 */
-    params: { repo: string; order: CommitOrder; branch?: string };
+    /** `branches`：按分支过滤时只走这几个分支（完整引用名，`refs/` 开头，非空）。`order`：排序。 */
+    params: { repo: string; order: CommitOrder; branches?: readonly string[] };
     result: CommitSkeleton[];
   };
   /**
    * 骨架里从 HEAD 能走到的提交中最上面的几条：从它们沿父提交往下走，就是骨架里 HEAD 包含的全部（Current Branch 高亮）。
-   * 不带 `branch` 时就是 HEAD；带 `branch` 时是 HEAD 与它的合并基点（骨架从那个分支往下走，HEAD 未必在里面）；
+   * 不带 `branches` 时就是 HEAD；带 `branches` 时是 HEAD 与这些分支的合并基点（骨架从那几个分支往下走，HEAD 未必在里面）；
    * 两边没有共同祖先时为空。和 `getSkeleton` 同时取、同样的参数。
    */
   getHeadBases: {
-    params: { repo: string; branch?: string };
+    params: { repo: string; branches?: readonly string[] };
     result: readonly string[];
   };
   /**
@@ -352,12 +353,13 @@ export interface Commands {
     result: string[];
   };
   /**
-   * User 按钮：弹原生选择框选一个作者。第一项是 Me（git 配置的 `user.name` 与 `user.email`，没配就没有这一项），
-   * 下面是 `hashes` 里出现过的作者，按提交数从多到少。取消是 `null`。
+   * User 按钮：弹原生多选框选人。第一项是 Me（git 配置的 `user.name` 与 `user.email`，没配就没有这一项），
+   * 下面是 `hashes` 里出现过的人（同一个人的几个身份合成一项），按提交数从多到少。
+   * `selected` 是当前已选的，预先勾上。结果是勾选的人；一个都没勾是空数组（清除）；取消是 `null`。
    */
   pickAuthor: {
-    params: { repo: string; hashes: readonly string[] };
-    result: PickedAuthor | null;
+    params: { repo: string; hashes: readonly string[]; selected: readonly PickedAuthor[] };
+    result: PickedAuthor[] | null;
   };
   /**
    * Paths 按钮：弹原生选择框选一个目录或文件（被跟踪的文件与由它们推出的目录），返回相对仓库根的路径。
@@ -391,6 +393,13 @@ export interface Commands {
   pick: {
     params: { title: string; items: readonly string[] };
     result: number | null;
+  };
+  /**
+   * 从 `items` 里选若干项（原生多选 QuickPick）：`picked` 里的序号预先勾上。返回勾选的序号（可以是空数组）；取消是 `null`。
+   */
+  pickMany: {
+    params: { title: string; items: readonly string[]; picked: readonly number[] };
+    result: number[] | null;
   };
   /** 把 `hash` 那条 stash 取回工作区，stash 保留。 */
   applyStash: {

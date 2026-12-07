@@ -32,6 +32,18 @@ export function loggedUi(ui: HandlerUi, log: Log): HandlerUi {
       note(`选择${quote(title)} → ${answer(labels, index, "取消")}`);
       return index;
     },
+    pickMany: async (title, items, picked) => {
+      const indexes = await waitingForUser(() => ui.pickMany(title, items, picked));
+      const labels = items.map((item) => item.label);
+      const said =
+        indexes === undefined
+          ? "取消"
+          : indexes.length === 0
+            ? "（一个都没选）"
+            : indexes.map((index) => labels[index] ?? String(index)).join("、");
+      note(`多选${quote(title)} → ${said}`);
+      return indexes;
+    },
     notifyChoice: async (message, actions) => {
       const index = await waitingForUser(() => ui.notifyChoice(message, actions));
       note(`通知${quote(message)} → ${answer(actions, index, "关掉")}`);

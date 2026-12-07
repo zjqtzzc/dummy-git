@@ -74,10 +74,9 @@ describe("按作者", () => {
     commitAs("Nobody", "");
     return { repo, hashes: git(repo, ["log", "--format=%H"]).trim().split("\n") };
   };
-  const author = (name: string, email: string): MatchCondition => ({
+  const author = (...contacts: [string, string][]): MatchCondition => ({
     kind: MatchKind.Author,
-    name,
-    email,
+    contacts: contacts.map(([name, email]) => ({ name, email })),
   });
 
   it("listAuthors：每人几条，从多到少", async () => {
@@ -93,9 +92,21 @@ describe("按作者", () => {
   it("matchCommits：名字与邮箱按普通文字整串比，邮箱为空的也找得到", async () => {
     const { repo, hashes } = scene();
     expect(
-      await matchCommits.execute(cli, repo, hashes, author("A.B Smith", "ab@x.com")),
+      await matchCommits.execute(cli, repo, hashes, author(["A.B Smith", "ab@x.com"])),
     ).toHaveLength(2);
-    expect(await matchCommits.execute(cli, repo, hashes, author("Nobody", ""))).toHaveLength(1);
+    expect(await matchCommits.execute(cli, repo, hashes, author(["Nobody", ""]))).toHaveLength(1);
+  });
+
+  it("matchCommits：几个身份取并集", async () => {
+    const { repo, hashes } = scene();
+    expect(
+      await matchCommits.execute(
+        cli,
+        repo,
+        hashes,
+        author(["A.B Smith", "ab@x.com"], ["Nobody", ""]),
+      ),
+    ).toHaveLength(3);
   });
 
   it("getIdentity：读 git 配置的名字与邮箱，名字没配就没有", async () => {
@@ -128,10 +139,9 @@ describe("按作者走 mailmap", () => {
     writeFileSync(join(repo, ".mailmap"), "New <new@x> old <old@x>\n");
     return { repo, hashes: git(repo, ["log", "--format=%H"]).trim().split("\n") };
   };
-  const author = (name: string, email: string): MatchCondition => ({
+  const author = (...contacts: [string, string][]): MatchCondition => ({
     kind: MatchKind.Author,
-    name,
-    email,
+    contacts: contacts.map(([name, email]) => ({ name, email })),
   });
 
   it("listAuthors：同一个人的几个身份合成一项", async () => {
@@ -144,9 +154,9 @@ describe("按作者走 mailmap", () => {
 
   it("matchCommits：列出来的作者选得中它的全部提交，配置里关了 log.mailmap 也一样", async () => {
     const { repo, hashes } = scene();
-    expect(await matchCommits.execute(cli, repo, hashes, author("New", "new@x"))).toHaveLength(3);
+    expect(await matchCommits.execute(cli, repo, hashes, author(["New", "new@x"]))).toHaveLength(3);
     git(repo, ["config", "log.mailmap", "false"]);
-    expect(await matchCommits.execute(cli, repo, hashes, author("New", "new@x"))).toHaveLength(3);
+    expect(await matchCommits.execute(cli, repo, hashes, author(["New", "new@x"]))).toHaveLength(3);
   });
 
   it("getIdentity：配置里的「我」按 mailmap 换算", async () => {
@@ -251,7 +261,7 @@ describe("getSkeleton 按分支", () => {
     git(repo, ["commit", "-q", "--allow-empty", "-m", "side only"]);
     git(repo, ["switch", "-q", "main"]);
     git(repo, ["commit", "-q", "--allow-empty", "-m", "main only"]);
-    const subjects = async (options: { branch?: string }) => {
+    const subjects = async (options: { branches?: readonly string[] }) => {
       const hashes = new Set((await getSkeleton.execute(cli, repo, options)).map((c) => c.hash));
       return git(repo, ["log", "--all", "--format=%H %s"])
         .trim()
@@ -260,7 +270,35 @@ describe("getSkeleton 按分支", () => {
         .map((line) => line.slice(41));
     };
     expect((await subjects({})).sort()).toEqual(["init", "main only", "side only"]);
-    expect(await subjects({ branch: "refs/heads/side" })).toEqual(["side only", "init"]);
+    expect(await subjects({ branches: ["refs/heads/side"] })).toEqual(["side only", "init"]);
+  });
+
+  it("几个分支：各自历史的并集", async () => {
+    const repo = makeTempRepo("skeleton-branches");
+    git(repo, ["switch", "-q", "-c", "a"]);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "a only"]);
+    git(repo, ["switch", "-q", "main"]);
+    git(repo, ["switch", "-q", "-c", "b"]);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "b only"]);
+    git(repo, ["switch", "-q", "main"]);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "main only"]);
+    const subjects = async (branches: readonly string[]) => {
+      const hashes = new Set(
+        (await getSkeleton.execute(cli, repo, { branches })).map((c) => c.hash),
+      );
+      return git(repo, ["log", "--all", "--format=%H %s"])
+        .trim()
+        .split("\n")
+        .filter((line) => hashes.has(line.slice(0, 40)))
+        .map((line) => line.slice(41))
+        .sort();
+    };
+    expect(await subjects(["refs/heads/a", "refs/heads/b"])).toEqual(["a only", "b only", "init"]);
+    expect(await subjects(["refs/heads/a", "refs/heads/main"])).toEqual([
+      "a only",
+      "init",
+      "main only",
+    ]);
   });
 });
 
@@ -284,9 +322,9 @@ describe("getSkeleton 的排序", () => {
     git(repo, ["switch", "-q", "a"]);
     git(repo, ["merge", "-q", "--no-ff", "-m", "merge", "b"], at(n++));
     const subjects = async (order: CommitOrder) => {
-      const hashes = (await getSkeleton.execute(cli, repo, { branch: "refs/heads/a", order })).map(
-        (c) => c.hash,
-      );
+      const hashes = (
+        await getSkeleton.execute(cli, repo, { branches: ["refs/heads/a"], order })
+      ).map((c) => c.hash);
       const bySha = new Map(
         git(repo, ["log", "--all", "--format=%H %s"])
           .trim()
@@ -308,7 +346,7 @@ describe("getHeadBases", () => {
     const repo = makeTempRepo("bases-head");
     git(repo, ["commit", "-q", "--allow-empty", "-m", "two"]);
     expect(await getHeadBases.execute(cli, repo, {})).toEqual([head(repo)]);
-    expect(await getHeadBases.execute(cli, repo, { branch: "refs/heads/main" })).toEqual([
+    expect(await getHeadBases.execute(cli, repo, { branches: ["refs/heads/main"] })).toEqual([
       head(repo),
     ]);
   });
@@ -320,7 +358,9 @@ describe("getHeadBases", () => {
     git(repo, ["commit", "-q", "--allow-empty", "-m", "side only"]);
     git(repo, ["switch", "-q", "main"]);
     git(repo, ["commit", "-q", "--allow-empty", "-m", "main only"]);
-    expect(await getHeadBases.execute(cli, repo, { branch: "refs/heads/side" })).toEqual([fork]);
+    expect(await getHeadBases.execute(cli, repo, { branches: ["refs/heads/side"] })).toEqual([
+      fork,
+    ]);
   });
 
   it("交叉合并：两个合并基点都在", async () => {
@@ -335,8 +375,32 @@ describe("getHeadBases", () => {
     git(repo, ["switch", "-q", "side"]);
     git(repo, ["merge", "-q", "--no-ff", "-m", "side gets a", a]);
     git(repo, ["switch", "-q", "main"]);
-    const bases = await getHeadBases.execute(cli, repo, { branch: "refs/heads/side" });
+    const bases = await getHeadBases.execute(cli, repo, { branches: ["refs/heads/side"] });
     expect([...bases].sort()).toEqual([a, b].sort());
+  });
+
+  it("几个分支：HEAD 与它们各自的基点都在，没有共同祖先的那个不影响其他", async () => {
+    // main: init ─ m1 ─ m2（HEAD）；near 从 m1 分出；far 从 init 分出；pages 是孤儿分支。
+    const repo = makeTempRepo("bases-many");
+    const init = head(repo);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "m1"]);
+    const m1 = head(repo);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "m2"]);
+    git(repo, ["switch", "-q", "-c", "near", m1]);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "near"]);
+    git(repo, ["switch", "-q", "-c", "far", init]);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "far"]);
+    git(repo, ["switch", "-q", "--orphan", "pages"]);
+    git(repo, ["commit", "-q", "--allow-empty", "-m", "pages"]);
+    git(repo, ["switch", "-q", "main"]);
+    const bases = await getHeadBases.execute(cli, repo, {
+      branches: ["refs/heads/near", "refs/heads/far", "refs/heads/pages"],
+    });
+    // 往下走到的集合：init 与 m1（near、far 各自与 HEAD 的共同祖先）
+    const reach = new Set(
+      bases.flatMap((base) => git(repo, ["rev-list", base]).trim().split("\n")),
+    );
+    expect(reach).toEqual(new Set([init, m1]));
   });
 
   it("没有共同祖先：空", async () => {
@@ -344,6 +408,6 @@ describe("getHeadBases", () => {
     git(repo, ["switch", "-q", "--orphan", "pages"]);
     git(repo, ["commit", "-q", "--allow-empty", "-m", "pages"]);
     git(repo, ["switch", "-q", "main"]);
-    expect(await getHeadBases.execute(cli, repo, { branch: "refs/heads/pages" })).toEqual([]);
+    expect(await getHeadBases.execute(cli, repo, { branches: ["refs/heads/pages"] })).toEqual([]);
   });
 });

@@ -8,10 +8,12 @@ import {
   type DiffOpenMode,
   type DiffSide,
   DiffSideKind,
+  groupAuthors,
   IndexStage,
   OperationKind,
   type Ref,
   RefKind,
+  samePerson,
 } from "@dummy-git/shared";
 import { hasConflictMarkers } from "../core/conflictMarkers.js";
 import { defaultPushTarget, pushUpstream } from "../core/pushTarget.js";
@@ -134,6 +136,14 @@ export interface HandlerUi {
   ) => Promise<number | undefined>;
   /** 从几项里选一项（`vscode/pick.ts`）：返回选中的序号，取消是 `undefined`。 */
   readonly pick: (title: string, items: readonly PickItem[]) => Promise<number | undefined>;
+  /**
+   * 从几项里选若干项（`vscode/pick.ts`），`picked` 的预先勾上：返回勾选的序号（可以是空），取消是 `undefined`。
+   */
+  readonly pickMany: (
+    title: string,
+    items: readonly PickItem[],
+    picked: ReadonlySet<number>,
+  ) => Promise<number[] | undefined>;
   /** 在编辑器里打开工作区里的文件（`vscode/openFile.ts`）。 */
   readonly openFile: (root: string, path: string) => Promise<void>;
   /** 打开合并编辑器（`vscode/mergeEditor.ts`）。 */
@@ -368,17 +378,17 @@ export function createHandlers(repository: Repository, ui: HandlerUi): HandlerMa
   return defineHandlers({
     // 第一版只有一个仓库。多仓库时这里返回多条，面板与协议都不用改。
     getRepositories: () => Promise.resolve([repository.location.root]),
-    getSkeleton: ({ branch, order }) =>
+    getSkeleton: ({ branches, order }) =>
       repository.run(
         getSkeleton,
         repository.location.root,
-        branch === undefined ? { order } : { branch, order },
+        branches === undefined ? { order } : { branches, order },
       ),
-    getHeadBases: ({ branch }) =>
+    getHeadBases: ({ branches }) =>
       repository.run(
         getHeadBases,
         repository.location.root,
-        branch === undefined ? {} : { branch },
+        branches === undefined ? {} : { branches },
       ),
     getIdentity: async () => (await repository.run(getIdentity, repository.location.root)) ?? null,
     getCommitDetails: ({ hashes }) =>
@@ -399,29 +409,38 @@ export function createHandlers(repository: Repository, ui: HandlerUi): HandlerMa
     getStashes: () => repository.run(getStashes, repository.location.root),
     matchCommits: ({ hashes, condition }) =>
       repository.run(matchCommits, repository.location.root, hashes, condition),
-    pickAuthor: async ({ hashes }) => {
+    pickAuthor: async ({ hashes, selected }) => {
       const root = repository.location.root;
       const [me, authors] = await Promise.all([
         repository.run(getIdentity, root),
         repository.run(listAuthors, root, hashes),
       ]);
-      // 每一项：选择框里怎么写、选中了交回什么。
-      const choices = [
-        ...(me === undefined
-          ? []
-          : [
-              { item: { label: "Me", description: identityText(me) }, picked: { ...me, me: true } },
-            ]),
-        ...authors.map(({ name, email, count }) => ({
-          item: { label: identityText({ name, email }), description: commitCount(count) },
-          picked: { name, email, me: false },
-        })),
-      ];
-      const index = await ui.pick(
-        "Filter by User",
-        choices.map((choice) => choice.item),
+      // 一项是一个人（同一个人的几个身份合成一项，`groupAuthors`）。
+      const groups = groupAuthors(authors, me);
+      const items = groups.map(({ author, email, count }) => ({
+        label: author.me ? "Me" : author.name,
+        description: [author.me ? author.name : "", email, commitCount(count)]
+          .filter((part) => part !== "")
+          .join("  "),
+      }));
+      // 已选的人和现在的哪一项是同一个人就勾上：Me 对 Me，其余按身份两两比较。
+      const already = new Set(
+        groups.flatMap(({ author }, index) =>
+          selected.some((old) =>
+            old.me || author.me
+              ? old.me && author.me
+              : old.contacts.some((a) => author.contacts.some((b) => samePerson(a, b))),
+          )
+            ? [index]
+            : [],
+        ),
       );
-      return (index === undefined ? undefined : choices[index]?.picked) ?? null;
+      const indexes = await ui.pickMany("Filter by User", items, already);
+      if (indexes === undefined) return null;
+      return indexes.flatMap((index) => {
+        const group = groups[index];
+        return group === undefined ? [] : [group.author];
+      });
     },
     pickPath: async () => {
       const paths = await repository.run(listPaths, repository.location.root);
@@ -473,6 +492,12 @@ export function createHandlers(repository: Repository, ui: HandlerUi): HandlerMa
       (await ui.pick(
         title,
         items.map((label) => ({ label })),
+      )) ?? null,
+    pickMany: async ({ title, items, picked }) =>
+      (await ui.pickMany(
+        title,
+        items.map((label) => ({ label })),
+        new Set(picked),
       )) ?? null,
     getStatus: () => repository.run(getStatus, repository.location.root),
     getOperation: () => readOperation(repository.location.gitDir),
@@ -1271,11 +1296,6 @@ function deletionQuestion(name: string, conflict: ConflictKind): string {
 
 function basename(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
-}
-
-/** 选择框里写一个人：`名字 <邮箱>`，邮箱为空时只写名字。 */
-function identityText({ name, email }: { name: string; email: string }): string {
-  return email === "" ? name : `${name} <${email}>`;
 }
 
 function commitCount(count: number): string {

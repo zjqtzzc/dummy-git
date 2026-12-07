@@ -50,17 +50,20 @@ describe("amend 的参数校验", () => {
   });
 });
 
-describe("getSkeleton、getHeadBases 的 branch", () => {
-  it("缺席或完整引用名都收；不是 refs/ 开头的拒收（会进 git 的命令行，`-` 开头会被当成选项）", () => {
+describe("getSkeleton、getHeadBases 的 branches", () => {
+  it("缺席或一组完整引用名都收；不是 refs/ 开头的拒收（会进 git 的命令行，`-` 开头会被当成选项）", () => {
     for (const command of ["getSkeleton", "getHeadBases"] as const) {
       const base = command === "getSkeleton" ? { repo: "/r", order: "date" } : { repo: "/r" };
       expect(parseParams(command, base)).toEqual(base);
-      expect(parseParams(command, { ...base, branch: "refs/heads/main" })).toEqual({
-        ...base,
-        branch: "refs/heads/main",
-      });
-      expect(parseParams(command, { ...base, branch: "--all" })).toBeUndefined();
-      expect(parseParams(command, { ...base, branch: "main" })).toBeUndefined();
+      const two = ["refs/heads/main", "refs/remotes/origin/main"];
+      expect(parseParams(command, { ...base, branches: two })).toEqual({ ...base, branches: two });
+      // 空数组、有一个不合格、不是数组，都拒收
+      expect(parseParams(command, { ...base, branches: [] })).toBeUndefined();
+      expect(
+        parseParams(command, { ...base, branches: ["refs/heads/a", "--all"] }),
+      ).toBeUndefined();
+      expect(parseParams(command, { ...base, branches: ["main"] })).toBeUndefined();
+      expect(parseParams(command, { ...base, branches: "refs/heads/main" })).toBeUndefined();
     }
   });
 

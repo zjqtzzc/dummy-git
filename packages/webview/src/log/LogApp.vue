@@ -17,9 +17,11 @@ import { type Client, copyText, report } from "../logic/client.js";
 import { AppIcon, appIcon, codicon } from "../logic/icons.js";
 import {
   type BranchNode,
+  branchFilterExists,
   branchFilters,
   DELETE_BRANCHES,
   NEW_BRANCH,
+  resolveBranchRefs,
   UPDATE_BRANCH,
 } from "../logic/log/branchTree.js";
 import { commitDetailsView } from "../logic/log/commitDetails.js";
@@ -27,12 +29,20 @@ import { commitDiffSides, commitFileEntry } from "../logic/log/commitDiff.js";
 import { commitCopyText } from "../logic/log/copy.js";
 import {
   applyFilter,
+  authorContacts,
+  type BranchFilter,
+  BranchFilterKind,
+  branchKey,
+  branchName,
   DateRange,
   FilterKind,
+  type FilterLabel,
+  filterLabel,
   isFiltering,
   type LogFilter,
   type Matches,
   restoreFilter,
+  sameBranchFilter,
   saveFilter,
 } from "../logic/log/filter.js";
 import { buildColors } from "../logic/log/graph/color.js";
@@ -149,10 +159,10 @@ const byText = useMatch(() =>
   filter.value.text === undefined ? undefined : { kind: MatchKind.Text, text: filter.value.text },
 );
 const byAuthor = useMatch(() => {
-  const author = filter.value.author;
-  return author === undefined
+  const authors = filter.value.authors;
+  return authors === undefined
     ? undefined
-    : { kind: MatchKind.Author, name: author.name, email: author.email };
+    : { kind: MatchKind.Author, contacts: authorContacts(authors) };
 });
 const byPath = useMatch(() =>
   filter.value.path === undefined ? undefined : { kind: MatchKind.Path, path: filter.value.path },
@@ -167,7 +177,7 @@ const matches = computed((): Matches => {
     ...(filter.value.text === undefined || text?.condition.kind !== MatchKind.Text
       ? {}
       : { text: { text: text.condition.text, byMessage: text.hashes } }),
-    ...(filter.value.author === undefined || author === undefined ? {} : { author: author.hashes }),
+    ...(filter.value.authors === undefined || author === undefined ? {} : { author: author.hashes }),
     ...(filter.value.path === undefined || path === undefined ? {} : { path: path.hashes }),
   };
 });
@@ -274,13 +284,19 @@ function dateLabel(range: DateRange): string {
 
 /** 过滤栏按钮上显示的值。 */
 const filterValues = computed(() => {
-  const values: Partial<Record<FilterKind, string>> = {};
-  const { branch, date, author, path } = filter.value;
-  if (branch !== undefined) values[FilterKind.Branch] = branch.name;
-  if (author !== undefined) values[FilterKind.User] = author.me ? "Me" : author.name;
-  if (date !== undefined) values[FilterKind.Date] = dateLabel(date);
-  // 只写最后一段，按钮不被长路径撑开。
-  if (path !== undefined) values[FilterKind.Paths] = path.slice(path.lastIndexOf("/") + 1);
+  const values: Partial<Record<FilterKind, FilterLabel>> = {};
+  const { branches, date, authors, path } = filter.value;
+  if (branches !== undefined) {
+    values[FilterKind.Branch] = filterLabel(branches.map(branchName));
+  }
+  if (authors !== undefined) {
+    values[FilterKind.User] = filterLabel(authors.map((author) => (author.me ? "Me" : author.name)));
+  }
+  if (date !== undefined) values[FilterKind.Date] = filterLabel([dateLabel(date)]);
+  // 按钮上只写最后一段，提示里写完整路径。
+  if (path !== undefined) {
+    values[FilterKind.Paths] = filterLabel([path.slice(path.lastIndexOf("/") + 1)], [path]);
+  }
   return values;
 });
 
@@ -304,11 +320,17 @@ async function openFilter(kind: FilterKind): Promise<void> {
       }
       case FilterKind.User: {
         if (repo.value === undefined) return;
-        const author = await props.client.request("pickAuthor", {
+        const picked = await props.client.request("pickAuthor", {
           repo: repo.value,
           hashes: skeleton.value.map((commit) => commit.hash),
+          selected: filter.value.authors ?? [],
         });
-        if (author !== null) setFilter({ ...filter.value, author });
+        if (picked === null) return;
+        if (picked.length > 0) {
+          setFilter({ ...filter.value, authors: picked });
+        } else {
+          clearFilter(FilterKind.User);
+        }
         return;
       }
       case FilterKind.Paths: {
@@ -318,13 +340,26 @@ async function openFilter(kind: FilterKind): Promise<void> {
         return;
       }
       case FilterKind.Branch: {
-        const branches = branchFilters(refs.value);
-        const index = await props.client.request("pick", {
+        // 第一项是 Local（全部本地分支连同上游），下面是具体的分支。
+        const all: BranchFilter[] = [{ kind: BranchFilterKind.Local }, ...branchFilters(refs.value)];
+        const chosen = filter.value.branches ?? [];
+        const indexes = await props.client.request("pickMany", {
           title: "Filter by Branch",
-          items: branches.map((branch) => branch.name),
+          items: all.map(branchName),
+          picked: all.flatMap((branch, index) =>
+            chosen.some((one) => sameBranchFilter(one, branch)) ? [index] : [],
+          ),
         });
-        const branch = index === null ? undefined : branches[index];
-        if (branch !== undefined) setFilter({ ...filter.value, branch });
+        if (indexes === null) return;
+        const picked = indexes.flatMap((index) => {
+          const branch = all[index];
+          return branch === undefined ? [] : [branch];
+        });
+        if (picked.length > 0) {
+          setFilter({ ...filter.value, branches: picked });
+        } else {
+          clearFilter(FilterKind.Branch);
+        }
         return;
       }
       default:
@@ -343,7 +378,7 @@ function clearFilter(kind: FilterKind): void {
       return;
     }
     case FilterKind.User: {
-      const { author: _, ...rest } = filter.value;
+      const { authors: _, ...rest } = filter.value;
       setFilter(rest);
       return;
     }
@@ -353,7 +388,7 @@ function clearFilter(kind: FilterKind): void {
       return;
     }
     case FilterKind.Branch: {
-      const { branch: _, ...rest } = filter.value;
+      const { branches: _, ...rest } = filter.value;
       setFilter(rest);
       return;
     }
@@ -362,9 +397,9 @@ function clearFilter(kind: FilterKind): void {
   }
 }
 
-/** 按分支过滤换的是骨架的起点：分支变了就重取骨架（其余条件在新骨架上重查）。 */
+/** 按分支过滤换的是骨架的起点：分支变了就重取骨架（其余条件在新骨架上重查）。按内容比，只换了顺序不重取。 */
 watch(
-  () => filter.value.branch?.ref,
+  () => JSON.stringify(branchKey(filter.value.branches ?? [])),
   () => {
     if (repo.value !== undefined) void load(repo.value);
   },
@@ -444,19 +479,24 @@ watch(selected, async (hash) => {
  */
 async function load(repository: string): Promise<void> {
   try {
-    // 先 refs 后骨架：按分支过滤时骨架从那个分支往下走，分支在不在只有 refs 回答。
+    // 先 refs 后骨架：按分支过滤时骨架从那几个分支往下走，分支在不在只有 refs 回答。
     // 同时发的话，分支已被删掉（在这里删、在外面删、fetch 时 prune、存下的过滤在重开窗口时已不在）
     // 骨架那条必然失败，连带 refs 也用不上。
     const fetchedRefs = await props.client.request("getRefs", { repo: repository });
-    // 正在过滤的分支没了：过滤落空，清掉它。改过滤会触发按全部分支重取，这里不再往下走。
-    const filtered = filter.value.branch;
-    if (filtered !== undefined && !branchFilters(fetchedRefs).some((b) => b.ref === filtered.ref)) {
-      const { branch: _, ...rest } = filter.value;
-      setFilter(rest);
-      return;
+    // 正在过滤的分支没了：只去掉没了的那几个，都没了就清掉整个条件。条件变了会触发按新起点重取，这里不再往下走。
+    const filtered = filter.value.branches;
+    if (filtered !== undefined) {
+      const kept = filtered.filter((b) => branchFilterExists(b, fetchedRefs));
+      if (kept.length < filtered.length) {
+        const { branches: _, ...rest } = filter.value;
+        setFilter(kept.length === 0 ? rest : { ...rest, branches: kept });
+        return;
+      }
     }
     const params =
-      filtered === undefined ? { repo: repository } : { repo: repository, branch: filtered.ref };
+      filtered === undefined
+        ? { repo: repository }
+        : { repo: repository, branches: resolveBranchRefs(filtered, fetchedRefs) };
     const [fetchedSkeleton, fetchedBases, fetchedMe] = await Promise.all([
       props.client.request("getSkeleton", { ...params, order: order.value }),
       props.client.request("getHeadBases", params),
@@ -723,7 +763,7 @@ onUnmounted(() => resizes.disconnect());
           :refs="refs"
           :repo="repo ?? ''"
           @select="(views) => (branchSelection = views)"
-          @filter="(branch) => setFilter({ ...filter, branch })"
+          @filter="(branches) => setFilter({ ...filter, branches })"
           @copy="onCopy"
         />
       </div>

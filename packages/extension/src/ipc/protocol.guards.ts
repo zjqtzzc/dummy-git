@@ -18,6 +18,7 @@ import {
   type CommandName,
   type CommandParams,
   CommitOrder,
+  type Contact,
   DialogKind,
   DiffOpenMode,
   type DiffSide,
@@ -27,6 +28,7 @@ import {
   type MatchCondition,
   MatchKind,
   MessageKind,
+  type PickedAuthor,
   PushTagMode,
 } from "@dummy-git/shared";
 
@@ -110,6 +112,34 @@ function asPushTagMode(value: unknown): PushTagMode | undefined {
 function asStringArray(value: unknown): readonly string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.every((item) => typeof item === "string") ? value : undefined;
+}
+
+/** 非空的（名字，邮箱）列表：空列表交给 git 会变成不过滤。 */
+function asContacts(value: unknown): readonly Contact[] | undefined {
+  if (!Array.isArray(value) || value.length === 0) return undefined;
+  const contacts: Contact[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) return undefined;
+    const { name, email } = item;
+    if (typeof name !== "string" || typeof email !== "string") return undefined;
+    contacts.push({ name, email });
+  }
+  return contacts;
+}
+
+function asPickedAuthors(value: unknown): readonly PickedAuthor[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const authors: PickedAuthor[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) return undefined;
+    const { name, me } = item;
+    const contacts = asContacts(item["contacts"]);
+    if (typeof name !== "string" || typeof me !== "boolean" || contacts === undefined) {
+      return undefined;
+    }
+    authors.push({ name, me, contacts });
+  }
+  return authors;
 }
 
 function asRelPaths(value: unknown): readonly string[] | undefined {
@@ -274,20 +304,25 @@ function asCommitOrder(value: unknown): CommitOrder | undefined {
 /** `getSkeleton`：仓库、排序，外加可选的分支（同 `branchParams`）。 */
 function skeletonParams(
   raw: Record<string, unknown>,
-): { repo: string; order: CommitOrder; branch?: string } | undefined {
+): { repo: string; order: CommitOrder; branches?: readonly string[] } | undefined {
   const order = asCommitOrder(raw["order"]);
   const rest = branchParams(raw);
   return order === undefined || rest === undefined ? undefined : { ...rest, order };
 }
 
-/** `getHeadBases`（`getSkeleton` 也用）：仓库，外加可选的分支。 */
-function branchParams(raw: Record<string, unknown>): { repo: string; branch?: string } | undefined {
+/** `getHeadBases`（`getSkeleton` 也用）：仓库，外加可选的分支（给了就必须非空）。 */
+function branchParams(
+  raw: Record<string, unknown>,
+): { repo: string; branches?: readonly string[] } | undefined {
   const repo = raw["repo"];
-  const branch = raw["branch"];
+  const branches = raw["branches"];
   if (typeof repo !== "string") return undefined;
-  if (branch === undefined) return { repo };
+  if (branches === undefined) return { repo };
   // 会进 git 的命令行：只认完整引用名，`-` 开头的值不能被当成选项。
-  return typeof branch === "string" && branch.startsWith("refs/") ? { repo, branch } : undefined;
+  const refs = asStringArray(branches);
+  return refs !== undefined && refs.length > 0 && refs.every((ref) => ref.startsWith("refs/"))
+    ? { repo, branches: refs }
+    : undefined;
 }
 
 /**
@@ -366,7 +401,10 @@ const PARAM_GUARDS = {
   pickAuthor: (raw: Record<string, unknown>) => {
     const repo = raw["repo"];
     const hashes = asStringArray(raw["hashes"]);
-    return typeof repo === "string" && hashes !== undefined ? { repo, hashes } : undefined;
+    const selected = asPickedAuthors(raw["selected"]);
+    return typeof repo === "string" && hashes !== undefined && selected !== undefined
+      ? { repo, hashes, selected }
+      : undefined;
   },
   resetTo: asCommitTarget,
   markResolved: asPathsTarget,
@@ -404,6 +442,17 @@ const PARAM_GUARDS = {
     const title = raw["title"];
     const items = asStringArray(raw["items"]);
     return typeof title === "string" && items !== undefined ? { title, items } : undefined;
+  },
+  pickMany: (raw: Record<string, unknown>) => {
+    const title = raw["title"];
+    const items = asStringArray(raw["items"]);
+    const picked = raw["picked"];
+    return typeof title === "string" &&
+      items !== undefined &&
+      Array.isArray(picked) &&
+      picked.every((index) => typeof index === "number")
+      ? { title, items, picked }
+      : undefined;
   },
   getStatus: (raw: Record<string, unknown>) => {
     const repo = raw["repo"];
@@ -621,11 +670,8 @@ function parseMatchCondition(raw: unknown): MatchCondition | undefined {
       return typeof text === "string" ? { kind: MatchKind.Text, text } : undefined;
     }
     case MatchKind.Author: {
-      const name = raw["name"];
-      const email = raw["email"];
-      return typeof name === "string" && typeof email === "string"
-        ? { kind: MatchKind.Author, name, email }
-        : undefined;
+      const contacts = asContacts(raw["contacts"]);
+      return contacts === undefined ? undefined : { kind: MatchKind.Author, contacts };
     }
     case MatchKind.Path: {
       const path = asRelPath(raw["path"]);

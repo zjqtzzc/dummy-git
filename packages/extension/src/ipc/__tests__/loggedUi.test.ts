@@ -14,6 +14,7 @@ const ANSWERING: HandlerUi = {
   confirm: async () => true,
   choose: async () => 1,
   pick: async () => undefined,
+  pickMany: async () => undefined,
   notifyChoice: async () => undefined,
   askBranchName: async () => undefined,
   notify: () => undefined,

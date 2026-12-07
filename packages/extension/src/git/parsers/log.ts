@@ -127,8 +127,8 @@ const SK_FIELD_COUNT = 3;
  * 骨架从哪里往下走、怎么排。以后 `--first-parent` 这类遍历选项也加在这里。
  */
 export interface SkeletonOptions {
-  /** 只走这一个分支（完整引用名，`refs/heads/x` 或 `refs/remotes/origin/x`）。缺席时走 HEAD 与全部分支、远程、标签。 */
-  readonly branch?: string;
+  /** 只走这几个分支（完整引用名，`refs/heads/x` 或 `refs/remotes/origin/x`，非空）。缺席时走 HEAD 与全部分支、远程、标签。 */
+  readonly branches?: readonly string[];
   /** 排序；缺席按提交时间。 */
   readonly order?: CommitOrder;
 }
@@ -165,7 +165,9 @@ const ORDER_FLAG: Readonly<Record<CommitOrder, string>> = {
  */
 export function skeletonArgs(limit: number, options: SkeletonOptions = {}): string[] {
   const starts =
-    options.branch === undefined ? ["HEAD", "--branches", "--remotes", "--tags"] : [options.branch];
+    options.branches === undefined
+      ? ["HEAD", "--branches", "--remotes", "--tags"]
+      : options.branches;
   return [
     ...LOG_PREFIX,
     `--format=${SKELETON_FORMAT}`,
@@ -179,10 +181,12 @@ export function skeletonArgs(limit: number, options: SkeletonOptions = {}): stri
 
 /**
  * 骨架里从 HEAD 能走到的最上面那几条（`getHeadBases`）。骨架的起点里有 HEAD 时就是 HEAD 本身；
- * 只走一个分支时是 HEAD 与它的全部合并基点：那个分支的祖先里 HEAD 也包含的，正好是这几条往下的全部。
+ * 只走几个分支时是 HEAD 与它们的全部合并基点：这些分支的祖先里 HEAD 也包含的，正好是这几条往下的全部。
+ * 一条 `merge-base --all HEAD <分支…>` 就够：随机提交图（60 条提交、HEAD 与 1～3 个分支，300 组，git 2.43）上，
+ * 它算出的基点往下走到的集合，总是等于「HEAD 的祖先」与「各分支祖先的并集」的交集。
  */
 export function headBasesArgs(options: SkeletonOptions = {}): string[] {
-  return ["merge-base", "--all", "HEAD", options.branch ?? "HEAD"];
+  return ["merge-base", "--all", "HEAD", ...(options.branches ?? ["HEAD"])];
 }
 
 export function parseSkeleton(stdout: Buffer): CommitSkeleton[] {
@@ -280,8 +284,12 @@ export function matchArgs(hashes: readonly string[], condition: MatchCondition):
       return logMatch(hashes, ["-i", `--grep=${condition.text}`]);
     case MatchKind.Author:
       // git 拿 `--author` 去比作者的「名字 <邮箱>」（走过 mailmap），邮箱为空时是 `名字 <>`。
+      // 多个 `--author` 之间是「或」（git 2.43 实测）。
       // `-F` 下是「包含」：`Bob <b@x>` 也会命中 `JimBob <b@x>`，名字与邮箱同时撞上的极少，接受。
-      return logMatch(hashes, [`--author=${condition.name} <${condition.email}>`]);
+      return logMatch(
+        hashes,
+        condition.contacts.map(({ name, email }) => `--author=${name} <${email}>`),
+      );
     case MatchKind.Path:
       return pathMatch(hashes, condition.path);
     default:

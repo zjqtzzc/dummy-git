@@ -58,8 +58,8 @@ const emit = defineEmits<{
   "update:expanded": [expanded: ReadonlySet<string>];
   /** 选中变了（点、键盘、右键）：两种看法，按显示顺序（`selectionViews`）。 */
   select: [views: MenuViews<TreeNode>];
-  /** 双击、回车落在叶子上：打开。 */
-  activate: [node: TreeNode];
+  /** 双击、回车落在叶子上：打开。`byKey` 是回车触发的（用不着区分的使用方不接这个参数）。 */
+  activate: [node: TreeNode, byKey: boolean];
   /** 点了复选框：把这些叶子改成勾（`true`）或不勾。 */
   check: [ids: readonly string[], value: boolean];
   /** 按了复制快捷键（Ctrl+C / Cmd+C）：要复制的文字。写剪贴板由使用方交给扩展。 */
@@ -186,7 +186,7 @@ function onDblclick(event: MouseEvent): void {
   if (hit(event, ".check") || hit(event, ".after")) return;
   const index = rowAt(event);
   const row = index === undefined ? undefined : rows.value[index];
-  if (row !== undefined && row.expanded === undefined) emit("activate", row.node);
+  if (row !== undefined && row.expanded === undefined) emit("activate", row.node, false);
 }
 
 /**
@@ -257,7 +257,7 @@ function onKeydown(event: KeyboardEvent): void {
       if (row !== undefined) emit("update:expanded", setExpanded(props.expanded, row.node, action.open));
       return;
     case TreeKeyActionKind.Activate:
-      if (row !== undefined) emit("activate", row.node);
+      if (row !== undefined) emit("activate", row.node, true);
       return;
     default:
       assertNever(action, "onKeydown");

@@ -15,7 +15,7 @@ import {
   trackingOf,
 } from "../logic/log/branchTree.js";
 import { branchCopyText } from "../logic/log/copy.js";
-import type { BranchFilter } from "../logic/log/filter.js";
+import type { RefFilter } from "../logic/log/filter.js";
 import type { MenuViews } from "../logic/menuItems.js";
 import { branchIds, type TreeNode } from "../logic/tree/tree.js";
 import Tree from "../tree/Tree.vue";
@@ -30,8 +30,8 @@ const props = defineProps<{ refs: readonly Ref[]; repo: string }>();
 const emit = defineEmits<{
   /** 选中（两种看法，`branchViews`）：竖按钮拿它算能不能点、作用于谁，和右键菜单同一份定义。 */
   select: [views: MenuViews<BranchNode>];
-  /** 双击（或回车）一个分支：按它过滤 Log。HEAD 那行是当前分支；detached、目录、分组没有反应。 */
-  filter: [branch: BranchFilter];
+  /** 双击一个分支：按它（本地分支连同它的上游）过滤 Log。HEAD 那行是当前分支；detached、目录、分组没有反应。回车不过滤。 */
+  filter: [branches: RefFilter[]];
   /** 按了复制快捷键：选中的行一行一个，分支是全名（`branchCopyText`），目录、分组是显示的文字。 */
   copy: [text: string];
 }>();
@@ -59,7 +59,8 @@ function copyTextOf(node: TreeNode): string | undefined {
   return branch === undefined ? undefined : branchCopyText(branch);
 }
 
-function onActivate(node: TreeNode): void {
+function onActivate(node: TreeNode, byKey: boolean): void {
+  if (byKey) return;
   const branch = byId.value.get(node.id);
   const filter = branch === undefined ? undefined : branchFilterOf(branch);
   if (filter !== undefined) emit("filter", filter);

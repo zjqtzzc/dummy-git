@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type BranchNode,
   BranchNodeKind,
+  branchFilterExists,
   branchFilterOf,
   branchFilters,
   branchMenuContext,
@@ -12,11 +13,13 @@ import {
   DeleteTargetKind,
   defaultExpanded,
   deleteTargetOf,
+  resolveBranchRefs,
   restoreExpanded,
   startOf,
   TrackingKind,
   trackingOf,
 } from "../branchTree.js";
+import { BranchFilterKind } from "../filter.js";
 
 const T = "a".repeat(40);
 const local = (name: string): Ref => ({ kind: RefKind.LocalBranch, name, target: T });
@@ -200,26 +203,147 @@ describe("按分支过滤", () => {
 
   it("branchFilters：本地在前、远程在后，完整引用名，不含 origin/HEAD", () => {
     expect(branchFilters(refs)).toEqual([
-      { ref: "refs/heads/feat/x", name: "feat/x" },
-      { ref: "refs/heads/main", name: "main" },
-      { ref: "refs/remotes/origin/main", name: "origin/main" },
+      { kind: BranchFilterKind.Ref, ref: "refs/heads/feat/x", name: "feat/x" },
+      { kind: BranchFilterKind.Ref, ref: "refs/heads/main", name: "main" },
+      { kind: BranchFilterKind.Ref, ref: "refs/remotes/origin/main", name: "origin/main" },
     ]);
   });
 
-  it("branchFilterOf：分支与 HEAD 行是分支；detached、目录、分组不是", () => {
+  it("branchFilterOf：远程分支只有它自己；detached、目录、分组不是分支", () => {
     const byId = branchNodesById(buildBranchTree(refs));
     const of = (id: string) => {
       const node = byId.get(id);
       return node === undefined ? "missing" : branchFilterOf(node);
     };
-    expect(of("head")).toEqual({ ref: "refs/heads/main", name: "main" });
-    expect(of("remote/origin/main")).toEqual({
-      ref: "refs/remotes/origin/main",
-      name: "origin/main",
-    });
+    expect(of("head")).toEqual([
+      { kind: BranchFilterKind.Ref, ref: "refs/heads/main", name: "main" },
+    ]);
+    expect(of("remote/origin/main")).toEqual([
+      { kind: BranchFilterKind.Ref, ref: "refs/remotes/origin/main", name: "origin/main" },
+    ]);
     expect(of("local/feat")).toBeUndefined();
     const detached = branchNodesById(buildBranchTree([head(), local("main")])).get("head");
     expect(detached && branchFilterOf(detached)).toBeUndefined();
+  });
+
+  it("branchFilterOf：本地分支连同它的上游；上游 gone 或没配时只有它自己", () => {
+    const tracking = (name: string, remoteName: string, upstream: string): Ref => ({
+      kind: RefKind.LocalBranch,
+      name,
+      target: T,
+      upstream: {
+        remote: remoteName,
+        name: upstream,
+        state: { kind: UpstreamState.Tracking, ahead: 0, behind: 0 },
+      },
+    });
+    const gone: Ref = {
+      kind: RefKind.LocalBranch,
+      name: "old",
+      target: T,
+      upstream: { remote: "origin", name: "old", state: { kind: UpstreamState.Gone } },
+    };
+    const byId = branchNodesById(
+      buildBranchTree([
+        { kind: RefKind.Head, target: T, branch: "main" },
+        tracking("main", "origin", "main"),
+        tracking("topic", ".", "main"),
+        gone,
+        local("plain"),
+      ]),
+    );
+    const of = (id: string) => {
+      const node = byId.get(id);
+      return node === undefined ? "missing" : branchFilterOf(node);
+    };
+    const upstream = {
+      kind: BranchFilterKind.Ref,
+      ref: "refs/remotes/origin/main",
+      name: "origin/main",
+    };
+    expect(of("local/main")).toEqual([
+      { kind: BranchFilterKind.Ref, ref: "refs/heads/main", name: "main" },
+      upstream,
+    ]);
+    // HEAD 那行和当前分支那行一样
+    expect(of("head")).toEqual(of("local/main"));
+    // 上游是本地分支（remote 是 `.`）
+    expect(of("local/topic")).toEqual([
+      { kind: BranchFilterKind.Ref, ref: "refs/heads/topic", name: "topic" },
+      { kind: BranchFilterKind.Ref, ref: "refs/heads/main", name: "main" },
+    ]);
+    expect(of("local/old")).toEqual([
+      { kind: BranchFilterKind.Ref, ref: "refs/heads/old", name: "old" },
+    ]);
+    expect(of("local/plain")).toEqual([
+      { kind: BranchFilterKind.Ref, ref: "refs/heads/plain", name: "plain" },
+    ]);
+  });
+});
+
+describe("Local：全部本地分支连同上游", () => {
+  const tracking = (name: string, remoteName: string, upstream: string): Ref => ({
+    kind: RefKind.LocalBranch,
+    name,
+    target: T,
+    upstream: {
+      remote: remoteName,
+      name: upstream,
+      state: { kind: UpstreamState.Tracking, ahead: 0, behind: 0 },
+    },
+  });
+  const gone: Ref = {
+    kind: RefKind.LocalBranch,
+    name: "old",
+    target: T,
+    upstream: { remote: "origin", name: "old", state: { kind: UpstreamState.Gone } },
+  };
+  const refs = [
+    tracking("main", "origin", "main"),
+    tracking("topic", ".", "main"),
+    gone,
+    local("plain"),
+    remote("origin", "main"),
+    remote("origin", "other"),
+  ];
+  const localFilter = [{ kind: BranchFilterKind.Local }] as const;
+
+  it("本地分支加上还在的上游；没被跟踪的远程分支、gone 的上游不算；去重排序", () => {
+    expect(resolveBranchRefs(localFilter, refs)).toEqual([
+      "refs/heads/main",
+      "refs/heads/old",
+      "refs/heads/plain",
+      "refs/heads/topic",
+      "refs/remotes/origin/main",
+    ]);
+  });
+
+  it("和具体的分支一起：并集", () => {
+    const other = {
+      kind: BranchFilterKind.Ref,
+      ref: "refs/remotes/origin/other",
+      name: "origin/other",
+    } as const;
+    expect(resolveBranchRefs([...localFilter, other], refs)).toContain("refs/remotes/origin/other");
+    expect(resolveBranchRefs([other], refs)).toEqual(["refs/remotes/origin/other"]);
+  });
+
+  it("随 refs 变：之后新建的本地分支也在", () => {
+    expect(resolveBranchRefs(localFilter, [local("a")])).toEqual(["refs/heads/a"]);
+    expect(resolveBranchRefs(localFilter, [local("a"), local("b")])).toEqual([
+      "refs/heads/a",
+      "refs/heads/b",
+    ]);
+  });
+
+  it("branchFilterExists：Local 要有至少一个本地分支，具体的看还在不在", () => {
+    expect(branchFilterExists({ kind: BranchFilterKind.Local }, refs)).toBe(true);
+    expect(branchFilterExists({ kind: BranchFilterKind.Local }, [remote("origin", "main")])).toBe(
+      false,
+    );
+    const main = { kind: BranchFilterKind.Ref, ref: "refs/heads/main", name: "main" } as const;
+    expect(branchFilterExists(main, refs)).toBe(true);
+    expect(branchFilterExists(main, [local("x")])).toBe(false);
   });
 });
 

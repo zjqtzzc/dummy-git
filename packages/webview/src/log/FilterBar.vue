@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { assertNever } from "@dummy-git/shared";
 import { AppIcon, appIcon, IconSize } from "../logic/icons.js";
-import { FilterKind } from "../logic/log/filter.js";
+import { FilterKind, type FilterLabel } from "../logic/log/filter.js";
 import type { PopupItem } from "../logic/popupMenu.js";
 import Icon from "../ui/Icon.vue";
 import MenuButton from "../ui/MenuButton.vue";
@@ -11,8 +11,8 @@ import MenuButton from "../ui/MenuButton.vue";
  * 按钮没生效时只写名字加 ▾；生效后写当前值，后面一个 × 清除。值怎么选、怎么写由使用方定，这里只摆。
  */
 defineProps<{
-  /** 生效中的条件，按钮上显示的值。缺席的就是没生效。 */
-  values: Readonly<Partial<Record<FilterKind, string>>>;
+  /** 生效中的条件：按钮上显示的字和悬停提示。缺席的就是没生效。 */
+  values: Readonly<Partial<Record<FilterKind, FilterLabel>>>;
   /** 搜索框里的字。 */
   text: string;
   /** Graph Options 的选单项。 */
@@ -70,8 +70,13 @@ function nameOf(kind: FilterKind): string {
         </button>
       </span>
       <span v-else class="filter active">
-        <button type="button" class="pick" @click="emit('open', kind)">
-          {{ nameOf(kind) }}: {{ values[kind] }}
+        <button
+          type="button"
+          class="pick"
+          :title="values[kind]?.tooltip"
+          @click="emit('open', kind)"
+        >
+          {{ nameOf(kind) }}: {{ values[kind]?.text }}
         </button>
         <button
           type="button"

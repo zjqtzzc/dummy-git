@@ -1,6 +1,19 @@
 import type { CommitSkeleton } from "@dummy-git/shared";
 import { describe, expect, it } from "vitest";
-import { applyFilter, DateRange, isFiltering, restoreFilter, saveFilter } from "../filter.js";
+import {
+  applyFilter,
+  authorContacts,
+  BranchFilterKind,
+  branchKey,
+  branchName,
+  DateRange,
+  filterLabel,
+  isFiltering,
+  type LogFilter,
+  restoreFilter,
+  sameBranchFilter,
+  saveFilter,
+} from "../filter.js";
 
 const HOUR = 60 * 60;
 const NOW = 1_000_000_000;
@@ -74,11 +87,17 @@ describe("saveFilter / restoreFilter", () => {
       expect(restoreFilter(saveFilter({ date }))).toEqual({ date });
     }
     expect(restoreFilter(saveFilter({}))).toEqual({});
-    const full = {
-      branch: { ref: "refs/remotes/origin/main", name: "origin/main" },
+    const full: LogFilter = {
+      branches: [
+        { kind: BranchFilterKind.Local },
+        { kind: BranchFilterKind.Ref, ref: "refs/remotes/origin/main", name: "origin/main" },
+      ],
       date: DateRange.Day,
       text: "fix",
-      author: { name: "Ann", email: "a@x", me: true },
+      authors: [
+        { name: "Ann", me: true, contacts: [{ name: "Ann", email: "a@x" }] },
+        { name: "Bob", me: false, contacts: [{ name: "Bob", email: "b@x" }] },
+      ],
       path: "src/a",
     };
     expect(restoreFilter(saveFilter(full))).toEqual(full);
@@ -87,5 +106,82 @@ describe("saveFilter / restoreFilter", () => {
   it("认不出的当作没有", () => {
     expect(restoreFilter(undefined)).toEqual({});
     expect(restoreFilter({ date: "week" })).toEqual({});
+    // 旧版存的单个作者、空数组、缺字段的，都当作没有
+    expect(restoreFilter({ author: { name: "Ann", email: "a@x", me: true } })).toEqual({});
+    expect(restoreFilter({ branch: { ref: "refs/heads/main", name: "main" } })).toEqual({});
+    // 没有 kind 的旧写法、认不出的 kind
+    expect(restoreFilter({ branches: [{ ref: "refs/heads/main", name: "main" }] })).toEqual({});
+    expect(restoreFilter({ branches: [{ kind: "tag" }] })).toEqual({});
+    expect(restoreFilter({ branches: [] })).toEqual({});
+    expect(restoreFilter({ authors: [] })).toEqual({});
+    expect(restoreFilter({ authors: [{ name: "Ann", me: true, contacts: [] }] })).toEqual({});
+  });
+});
+
+describe("authorContacts", () => {
+  it("每个人的每一对，去重，与选的顺序无关", () => {
+    const ann = { name: "Ann", me: false, contacts: [{ name: "Ann", email: "a@x" }] };
+    const bob = {
+      name: "Bob",
+      me: false,
+      contacts: [
+        { name: "Bob", email: "b@x" },
+        { name: "Ann", email: "a@x" },
+      ],
+    };
+    expect(authorContacts([ann, bob])).toEqual(authorContacts([bob, ann]));
+    expect(authorContacts([ann, bob])).toEqual([
+      { name: "Ann", email: "a@x" },
+      { name: "Bob", email: "b@x" },
+    ]);
+  });
+});
+
+describe("branchKey", () => {
+  it("去重、排序：选的顺序不同、条件一样，得到同一组", () => {
+    const a = { kind: BranchFilterKind.Ref, ref: "refs/heads/a", name: "a" } as const;
+    const b = {
+      kind: BranchFilterKind.Ref,
+      ref: "refs/remotes/origin/b",
+      name: "origin/b",
+    } as const;
+    const local = { kind: BranchFilterKind.Local } as const;
+    expect(branchKey([b, local, a, a])).toEqual(["local", "refs/heads/a", "refs/remotes/origin/b"]);
+    expect(branchKey([a, b, local])).toEqual(branchKey([local, b, a]));
+  });
+});
+
+describe("branchName / sameBranchFilter", () => {
+  it("Local 写 Local，具体的分支写显示名；同一项才相同", () => {
+    const main = { kind: BranchFilterKind.Ref, ref: "refs/heads/main", name: "main" } as const;
+    const local = { kind: BranchFilterKind.Local } as const;
+    expect(branchName(local)).toBe("Local");
+    expect(branchName(main)).toBe("main");
+    expect(sameBranchFilter(local, { kind: BranchFilterKind.Local })).toBe(true);
+    expect(sameBranchFilter(main, { ...main })).toBe(true);
+    expect(sameBranchFilter(main, local)).toBe(false);
+    expect(sameBranchFilter(local, main)).toBe(false);
+  });
+});
+
+describe("filterLabel", () => {
+  it("一个值照写，多个值写第一个加 +N，提示是全部", () => {
+    expect(filterLabel(["Ann"])).toEqual({ text: "Ann", tooltip: "Ann" });
+    expect(filterLabel(["Ann", "Bob", "Cid"])).toEqual({
+      text: "Ann +2",
+      tooltip: "Ann, Bob, Cid",
+    });
+  });
+
+  it("超过 20 个字符截成 19 个加省略号，按字符数算（中文、emoji 算一个）", () => {
+    const long = "a".repeat(25);
+    expect(filterLabel([long]).text).toBe(`${"a".repeat(19)}…`);
+    expect(filterLabel(["a".repeat(20)]).text).toBe("a".repeat(20));
+    expect(filterLabel(["😀".repeat(21), "x"]).text).toBe(`${"😀".repeat(19)}… +1`);
+    expect(filterLabel([long]).tooltip).toBe(long);
+  });
+
+  it("提示可以和显示的不同（路径只显示最后一段）", () => {
+    expect(filterLabel(["a.ts"], ["src/a.ts"])).toEqual({ text: "a.ts", tooltip: "src/a.ts" });
   });
 });

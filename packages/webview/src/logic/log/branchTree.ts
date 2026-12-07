@@ -17,7 +17,7 @@ import {
   menuItemsContext,
 } from "../menuItems.js";
 import type { TreeNode } from "../tree/tree.js";
-import type { BranchFilter } from "./filter.js";
+import { type BranchFilter, BranchFilterKind, type RefFilter } from "./filter.js";
 
 /**
  * 左栏分支树：由 `getRefs` 的结果整理而来。
@@ -329,18 +329,25 @@ export function deleteTargetOf(node: BranchNode): DeleteTarget | undefined {
 }
 
 /**
- * 双击按分支过滤：这个节点代表哪个分支（完整引用名与显示名）。
- * HEAD 那行代表当前分支；detached 的 HEAD、目录、分组不是分支，返回 `undefined`。
+ * 双击按分支过滤：这个节点要过滤的分支（完整引用名与显示名）。
+ * 本地分支连同它的上游一起（上游还在才算，`gone` 的远程分支已经没有了）；HEAD 那行代表当前分支；
+ * 远程分支只有它自己。detached 的 HEAD、目录、分组不是分支，返回 `undefined`。
  */
-export function branchFilterOf(node: BranchNode): BranchFilter | undefined {
+export function branchFilterOf(node: BranchNode): RefFilter[] | undefined {
   switch (node.kind) {
     case BranchNodeKind.Head:
       return node.branch === undefined
         ? undefined
-        : { ref: `refs/heads/${node.branch}`, name: node.branch };
+        : [
+            { kind: BranchFilterKind.Ref, ref: `refs/heads/${node.branch}`, name: node.branch },
+            ...upstreamFilter(node.upstream),
+          ];
     case BranchNodeKind.Branch: {
       const { start, name } = pointOf(node);
-      return { ref: start, name };
+      return [
+        { kind: BranchFilterKind.Ref, ref: start, name },
+        ...(node.ref.kind === RefKind.LocalBranch ? upstreamFilter(node.ref.upstream) : []),
+      ];
     }
     case BranchNodeKind.Group:
     case BranchNodeKind.Folder:
@@ -351,23 +358,77 @@ export function branchFilterOf(node: BranchNode): BranchFilter | undefined {
   }
 }
 
+/** 上游作为过滤的分支。上游是本地分支时（`remote` 是 `.`）没有远程名；`gone` 的不算。 */
+function upstreamFilter(upstream: Upstream | undefined): RefFilter[] {
+  if (upstream === undefined || upstream.state.kind === UpstreamState.Gone) return [];
+  return upstream.remote === "."
+    ? [{ kind: BranchFilterKind.Ref, ref: `refs/heads/${upstream.name}`, name: upstream.name }]
+    : [
+        {
+          kind: BranchFilterKind.Ref,
+          ref: `refs/remotes/${upstream.remote}/${upstream.name}`,
+          name: `${upstream.remote}/${upstream.name}`,
+        },
+      ];
+}
+
 /**
  * 能按它过滤的全部分支（Branch 按钮的列表，也用来判断过滤的分支还在不在）：本地在前、远程在后，各按名字排。
  * 不含 `origin/HEAD`（同分支树）。
  */
-export function branchFilters(refs: readonly Ref[]): BranchFilter[] {
-  const local: BranchFilter[] = [];
-  const remote: BranchFilter[] = [];
+export function branchFilters(refs: readonly Ref[]): RefFilter[] {
+  const local: RefFilter[] = [];
+  const remote: RefFilter[] = [];
   for (const ref of refs) {
     if (ref.kind === RefKind.LocalBranch) {
-      local.push({ ref: `refs/heads/${ref.name}`, name: ref.name });
+      local.push({ kind: BranchFilterKind.Ref, ref: `refs/heads/${ref.name}`, name: ref.name });
     } else if (ref.kind === RefKind.RemoteBranch && !isRemoteHead(ref)) {
       const name = `${ref.remote}/${ref.name}`;
-      remote.push({ ref: `refs/remotes/${name}`, name });
+      remote.push({ kind: BranchFilterKind.Ref, ref: `refs/remotes/${name}`, name });
     }
   }
-  const byName = (a: BranchFilter, b: BranchFilter) => a.name.localeCompare(b.name);
+  const byName = (a: RefFilter, b: RefFilter) => a.name.localeCompare(b.name);
   return [...local.sort(byName), ...remote.sort(byName)];
+}
+
+/** 过滤条件里的这一项现在还有没有（具体的分支还在不在；`Local` 要有至少一个本地分支）。 */
+export function branchFilterExists(branch: BranchFilter, refs: readonly Ref[]): boolean {
+  switch (branch.kind) {
+    case BranchFilterKind.Ref:
+      return branchFilters(refs).some((one) => one.ref === branch.ref);
+    case BranchFilterKind.Local:
+      return refs.some((ref) => ref.kind === RefKind.LocalBranch);
+    default:
+      return assertNever(branch, "branchFilterExists");
+  }
+}
+
+/**
+ * 过滤条件 → 骨架命令的起点（完整引用名，去重、排序）。`Local` 是现在全部的本地分支，加上它们还在的上游
+ * （`gone` 的不算）；每次取到 refs 就现算，所以之后新建、删除的本地分支、改了的上游都跟着变。
+ */
+export function resolveBranchRefs(
+  branches: readonly BranchFilter[],
+  refs: readonly Ref[],
+): string[] {
+  const found = new Set<string>();
+  for (const branch of branches) {
+    switch (branch.kind) {
+      case BranchFilterKind.Ref:
+        found.add(branch.ref);
+        break;
+      case BranchFilterKind.Local:
+        for (const ref of refs) {
+          if (ref.kind !== RefKind.LocalBranch) continue;
+          found.add(`refs/heads/${ref.name}`);
+          for (const upstream of upstreamFilter(ref.upstream)) found.add(upstream.ref);
+        }
+        break;
+      default:
+        assertNever(branch, "resolveBranchRefs");
+    }
+  }
+  return [...found].sort();
 }
 
 /** 节点 id → 节点。基础树只告诉我们选中了哪个 id。 */

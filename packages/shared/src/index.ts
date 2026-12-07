@@ -12,7 +12,16 @@ export { DialogKind } from "./dialog.js";
 export { DiffOpenMode, type DiffSide, DiffSideKind, IndexStage } from "./diff.js";
 export { GitDomain } from "./domain.js";
 export { GitErrorCode } from "./error.js";
-export { type MatchCondition, MatchKind, type PickedAuthor } from "./match.js";
+export {
+  type AuthorGroup,
+  type Contact,
+  type CountedContact,
+  displayName,
+  groupAuthors,
+  type PickedAuthor,
+  samePerson,
+} from "./identity.js";
+export { type MatchCondition, MatchKind } from "./match.js";
 export { MenuContextKey } from "./menu.js";
 export { type OngoingOperation, OperationKind } from "./operation.js";
 export {
