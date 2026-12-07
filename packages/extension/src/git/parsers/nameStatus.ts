@@ -25,7 +25,7 @@
 import { type CommitFileChange, FileStatus } from "@dummy-git/shared";
 import { GitParseError } from "./errors.js";
 import { LOG_PREFIX } from "./log.js";
-import { decode, split } from "./scan.js";
+import { decode, type Range, split } from "./scan.js";
 
 const NUL = 0x00;
 
@@ -104,7 +104,7 @@ export function parseNameStatus(stdout: Buffer, hash: string): CommitFileChange[
     });
 
   for (let i = 0; i < tokens.length; ) {
-    const rawStatus = decode(stdout, tokens[i] as (typeof tokens)[number]);
+    const rawStatus = decode(stdout, tokens[i] as Range);
     // 末尾空段，或整段输出为空（merge 提交默认无 diff）。
     if (rawStatus === "") break;
 
@@ -120,11 +120,11 @@ export function parseNameStatus(stdout: Buffer, hash: string): CommitFileChange[
     if (pathCount === 2) {
       files.push({
         status,
-        oldPath: decode(stdout, tokens[i + 1] as (typeof tokens)[number]),
-        path: decode(stdout, tokens[i + 2] as (typeof tokens)[number]),
+        oldPath: decode(stdout, tokens[i + 1] as Range),
+        path: decode(stdout, tokens[i + 2] as Range),
       });
     } else {
-      files.push({ status, path: decode(stdout, tokens[i + 1] as (typeof tokens)[number]) });
+      files.push({ status, path: decode(stdout, tokens[i + 1] as Range) });
     }
 
     i += pathCount + 1;
