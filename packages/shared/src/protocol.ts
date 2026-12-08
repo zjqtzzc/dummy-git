@@ -62,8 +62,13 @@ export interface Commands {
   };
   /** 全量骨架：每条只有 hash / parents / at，用来排图和定位。 */
   getSkeleton: {
-    /** `branches`：按分支过滤时只走这几个分支（完整引用名，`refs/` 开头，非空）。`order`：排序。 */
-    params: { repo: string; order: CommitOrder; branches?: readonly string[] };
+    /** `branches`：按分支过滤时只走这几个分支（完整引用名，`refs/` 开头，非空）。`order`：排序。`firstParent`：只沿第一父提交往下走，缺席即关。 */
+    params: {
+      repo: string;
+      order: CommitOrder;
+      branches?: readonly string[];
+      firstParent?: boolean;
+    };
     result: CommitSkeleton[];
   };
   /**

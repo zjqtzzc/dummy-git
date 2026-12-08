@@ -131,6 +131,8 @@ export interface SkeletonOptions {
   readonly branches?: readonly string[];
   /** 排序；缺席按提交时间。 */
   readonly order?: CommitOrder;
+  /** 只沿第一父提交往下走（--first-parent）。 */
+  readonly firstParent?: boolean;
 }
 
 /** 排序 → git 的参数。两种都保证父提交排在子提交之后，图的行号才对得上。 */
@@ -174,6 +176,7 @@ export function skeletonArgs(limit: number, options: SkeletonOptions = {}): stri
     `--max-count=${limit}`,
     ...starts,
     ORDER_FLAG[options.order ?? CommitOrder.Date],
+    ...(options.firstParent === true ? ["--first-parent"] : []),
     // 起点之后明确结束「版本」部分：分支名永远不会被当成路径。
     "--",
   ];

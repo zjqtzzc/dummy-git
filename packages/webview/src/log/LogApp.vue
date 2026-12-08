@@ -50,7 +50,14 @@ import { buildLayout } from "../logic/log/graph/layout.js";
 import { buildGraph } from "../logic/log/graph/rows.js";
 import { buildStructure, sameCommit } from "../logic/log/graph/structure.js";
 import { visibleLines, visibleRows } from "../logic/log/graph/visible.js";
-import { graphOptionsMenu, restoreOrder, saveOrder } from "../logic/log/graphOptions.js";
+import {
+  graphOptionsMenu,
+  restoreOrder,
+  restoreSkeletonToggles,
+  SkeletonToggle,
+  saveOrder,
+  saveSkeletonToggles,
+} from "../logic/log/graphOptions.js";
 import {
   HIGHLIGHT_MENU,
   type Highlight,
@@ -181,12 +188,25 @@ const matches = computed((): Matches => {
     ...(filter.value.path === undefined || path === undefined ? {} : { path: path.hashes }),
   };
 });
+/** Graph Options 的 Options 一节，存进 `viewState`；默认全关。First Parent 换骨架，No Merges 只换列表里留哪些行。 */
+const skeletonToggles = ref<ReadonlySet<SkeletonToggle>>(
+  restoreSkeletonToggles(viewState.read("skeletonToggles")),
+);
 /**
  * 列表里显示的提交：骨架按过滤条件筛过，顺序不变。
  * 每 30 秒随时钟重算一次；结果没变就沿用上一次的数组，列表和图不跟着重算。
  */
 const hashes = computed((previous?: readonly string[]) =>
-  keepIfSame(previous, applyFilter(skeleton.value, filter.value, now.value, matches.value)),
+  keepIfSame(
+    previous,
+    applyFilter(
+      skeleton.value,
+      filter.value,
+      now.value,
+      matches.value,
+      skeletonToggles.value.has(SkeletonToggle.NoMerges),
+    ),
+  ),
 );
 
 /** 提交图。行号图、编号与颜色只随骨架和 refs 变；筛选只换要画的线和取哪些行。 */
@@ -216,12 +236,19 @@ const highlights = ref<ReadonlySet<Highlight>>(restoreHighlights(viewState.read(
 /** 骨架的排序（Graph Options），存进 `viewState`；换了就重取骨架（同换分支过滤，选中留着、视图不跳）。 */
 const order = ref(restoreOrder(viewState.read("graphOrder")));
 const graphOptions = computed(() =>
-  graphOptionsMenu(order.value, (next) => {
-    order.value = next;
-    viewState.write("graphOrder", saveOrder(next));
-  }),
+  graphOptionsMenu(
+    order.value,
+    (next) => {
+      order.value = next;
+      viewState.write("graphOrder", saveOrder(next));
+    },
+    skeletonToggles.value,
+    (toggle, on) => setSkeletonToggle(toggle, on),
+  ),
 );
-watch(order, () => {
+/** 换排序、换 First Parent 都重取骨架（同换分支过滤，选中留着、视图不跳）。 */
+const firstParent = computed(() => skeletonToggles.value.has(SkeletonToggle.FirstParent));
+watch([order, firstParent], () => {
   if (repo.value !== undefined) void load(repo.value);
 });
 
@@ -244,6 +271,14 @@ function setHighlight(highlight: Highlight, on: boolean): void {
   else next.delete(highlight);
   highlights.value = next;
   viewState.write("highlights", saveHighlights(next));
+}
+
+function setSkeletonToggle(toggle: SkeletonToggle, on: boolean): void {
+  const next = new Set(skeletonToggles.value);
+  if (on) next.add(toggle);
+  else next.delete(toggle);
+  skeletonToggles.value = next;
+  viewState.write("skeletonToggles", saveSkeletonToggles(next));
 }
 const rewordableCommits = computed(() =>
   rewordable(skeleton.value, refs.value.find((ref) => ref.kind === RefKind.Head)?.target),
@@ -498,7 +533,11 @@ async function load(repository: string): Promise<void> {
         ? { repo: repository }
         : { repo: repository, branches: resolveBranchRefs(filtered, fetchedRefs) };
     const [fetchedSkeleton, fetchedBases, fetchedMe] = await Promise.all([
-      props.client.request("getSkeleton", { ...params, order: order.value }),
+      props.client.request("getSkeleton", {
+        ...params,
+        order: order.value,
+        ...(firstParent.value ? { firstParent: true } : {}),
+      }),
       props.client.request("getHeadBases", params),
       props.client.request("getIdentity", { repo: repository }),
     ]);

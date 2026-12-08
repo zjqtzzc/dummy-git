@@ -144,16 +144,21 @@ export function isFiltering(filter: LogFilter): boolean {
  * 或 hash 前缀，取并集），不看 `filter` 里的值——git 的结果回来之前，列表照上一次的结果显示。
  * `matches` 里缺席的一项就是不按它过滤，由调用方保证只放生效中的条件。
  * `now` 是 unix 秒，由调用方传入，便于测试。
+ * `hideMerges`（Graph Options 的 No Merges）去掉有不止一个父提交的。它和别的条件一样只是从骨架里挑行：
+ * 交给 git 的 `--no-merges` 不改写子提交的父提交，合并点两侧在骨架里就断了；在这里挑，图照常按完整的骨架算，
+ * 合并提交两侧连虚线。
  */
 export function applyFilter(
   skeleton: readonly CommitSkeleton[],
   filter: LogFilter,
   now: number,
   matches: Matches,
+  hideMerges: boolean,
 ): string[] {
   const since = filter.date === undefined ? undefined : now - secondsOf(filter.date);
   const { text, author, path } = matches;
   return skeleton
+    .filter((commit) => !hideMerges || commit.parents.length <= 1)
     .filter((commit) => since === undefined || commit.at >= since)
     .filter((commit) => text === undefined || matchesText(commit.hash, text))
     .filter((commit) => author === undefined || author.has(commit.hash))

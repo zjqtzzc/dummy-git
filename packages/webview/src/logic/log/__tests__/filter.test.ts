@@ -26,14 +26,18 @@ const skeleton = [commit("a", 1), commit("b", 30), commit("c", 24 * 10), commit(
 
 describe("applyFilter", () => {
   it("没有条件：全部，顺序不变", () => {
-    expect(applyFilter(skeleton, {}, NOW, {})).toEqual(["a", "b", "c", "d"]);
+    expect(applyFilter(skeleton, {}, NOW, {}, false)).toEqual(["a", "b", "c", "d"]);
     expect(isFiltering({})).toBe(false);
   });
 
   it("日期：24 小时、7 天、一个月", () => {
-    expect(applyFilter(skeleton, { date: DateRange.Day }, NOW, {})).toEqual(["a"]);
-    expect(applyFilter(skeleton, { date: DateRange.Week }, NOW, {})).toEqual(["a", "b"]);
-    expect(applyFilter(skeleton, { date: DateRange.Month }, NOW, {})).toEqual(["a", "b", "c"]);
+    expect(applyFilter(skeleton, { date: DateRange.Day }, NOW, {}, false)).toEqual(["a"]);
+    expect(applyFilter(skeleton, { date: DateRange.Week }, NOW, {}, false)).toEqual(["a", "b"]);
+    expect(applyFilter(skeleton, { date: DateRange.Month }, NOW, {}, false)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
   });
 });
 
@@ -46,38 +50,59 @@ describe("applyFilter：搜索框", () => {
 
   it("说明文字命中的与 hash 前缀命中的取并集", () => {
     const text = { text: "ABCD", byMessage: new Set(["beef0000"]) };
-    expect(applyFilter(hashed, { text: "ABCD" }, NOW, { text })).toEqual(["abcd1234", "beef0000"]);
+    expect(applyFilter(hashed, { text: "ABCD" }, NOW, { text }, false)).toEqual([
+      "abcd1234",
+      "beef0000",
+    ]);
   });
 
   it("不到 4 个十六进制字符、或不是十六进制的，不当 hash 前缀", () => {
-    expect(applyFilter(hashed, {}, NOW, { text: { text: "abc", byMessage: new Set() } })).toEqual(
-      [],
-    );
-    expect(applyFilter(hashed, {}, NOW, { text: { text: "cafe!", byMessage: new Set() } })).toEqual(
-      [],
-    );
+    expect(
+      applyFilter(hashed, {}, NOW, { text: { text: "abc", byMessage: new Set() } }, false),
+    ).toEqual([]);
+    expect(
+      applyFilter(hashed, {}, NOW, { text: { text: "cafe!", byMessage: new Set() } }, false),
+    ).toEqual([]);
   });
 
   it("与日期取交集", () => {
     const text = { text: "cafe", byMessage: new Set(["abcd1234"]) };
-    expect(applyFilter(hashed, { date: DateRange.Week }, NOW, { text })).toEqual(["abcd1234"]);
+    expect(applyFilter(hashed, { date: DateRange.Week }, NOW, { text }, false)).toEqual([
+      "abcd1234",
+    ]);
   });
 });
 
 describe("applyFilter：作者", () => {
   it("只留作者命中的，与其他条件取交集", () => {
     const author = new Set(["a", "c"]);
-    expect(applyFilter(skeleton, {}, NOW, { author })).toEqual(["a", "c"]);
-    expect(applyFilter(skeleton, { date: DateRange.Week }, NOW, { author })).toEqual(["a"]);
+    expect(applyFilter(skeleton, {}, NOW, { author }, false)).toEqual(["a", "c"]);
+    expect(applyFilter(skeleton, { date: DateRange.Week }, NOW, { author }, false)).toEqual(["a"]);
   });
 });
 
 describe("applyFilter：路径", () => {
   it("只留改过这个路径的，与作者取交集", () => {
-    expect(applyFilter(skeleton, {}, NOW, { path: new Set(["b", "c"]) })).toEqual(["b", "c"]);
+    expect(applyFilter(skeleton, {}, NOW, { path: new Set(["b", "c"]) }, false)).toEqual([
+      "b",
+      "c",
+    ]);
     expect(
-      applyFilter(skeleton, {}, NOW, { path: new Set(["b", "c"]), author: new Set(["c"]) }),
+      applyFilter(skeleton, {}, NOW, { path: new Set(["b", "c"]), author: new Set(["c"]) }, false),
     ).toEqual(["c"]);
+  });
+});
+
+describe("applyFilter：隐藏合并提交", () => {
+  it("去掉不止一个父提交的，其余顺序不变，与别的条件取交集", () => {
+    const merged = [
+      { hash: "m", parents: ["a", "b"], at: NOW - HOUR },
+      { hash: "a", parents: ["r"], at: NOW - 2 * HOUR },
+      { hash: "b", parents: ["r"], at: NOW - 30 * HOUR },
+      { hash: "r", parents: [], at: NOW - 40 * HOUR },
+    ];
+    expect(applyFilter(merged, {}, NOW, {}, true)).toEqual(["a", "b", "r"]);
+    expect(applyFilter(merged, { date: DateRange.Day }, NOW, {}, true)).toEqual(["a"]);
   });
 });
 

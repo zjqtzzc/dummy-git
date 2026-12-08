@@ -378,12 +378,12 @@ export function createHandlers(repository: Repository, ui: HandlerUi): HandlerMa
   return defineHandlers({
     // 第一版只有一个仓库。多仓库时这里返回多条，面板与协议都不用改。
     getRepositories: () => Promise.resolve([repository.location.root]),
-    getSkeleton: ({ branches, order }) =>
-      repository.run(
-        getSkeleton,
-        repository.location.root,
-        branches === undefined ? { order } : { branches, order },
-      ),
+    getSkeleton: ({ branches, order, firstParent }) =>
+      repository.run(getSkeleton, repository.location.root, {
+        ...(branches === undefined ? {} : { branches }),
+        order,
+        ...(firstParent === true ? { firstParent } : {}),
+      }),
     getHeadBases: ({ branches }) =>
       repository.run(
         getHeadBases,

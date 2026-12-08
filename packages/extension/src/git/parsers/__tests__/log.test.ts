@@ -146,3 +146,35 @@ describe("skeletonArgs 的上限", () => {
     expect(two).toEqual(all.slice(0, 2));
   });
 });
+
+describe("skeletonArgs 的 firstParent", () => {
+  async function skeletonWith(options: {
+    branches?: readonly string[];
+    firstParent?: boolean;
+  }): Promise<CommitSkeleton[]> {
+    const r = await cli.execRaw(skeletonArgs(SKELETON_LIMIT, options), { cwd: fixtures.base });
+    return parseSkeleton(r.stdout);
+  }
+
+  it("不开：参数与不给选项时一样", () => {
+    expect(skeletonArgs(SKELETON_LIMIT, { firstParent: false })).toEqual(
+      skeletonArgs(SKELETON_LIMIT),
+    );
+  });
+
+  it("firstParent：只剩从起点沿第一父提交走到的，合并提交的父提交照旧全列", async () => {
+    // 只从 main 出发：全部分支都当起点时，被合并的 feat 自己也是起点，它那一支照样会进来。
+    const main = ["refs/heads/main"];
+    const all = await skeletonWith({ branches: main });
+    const firstParent = await skeletonWith({ branches: main, firstParent: true });
+    expect(firstParent.length).toBeLessThan(all.length);
+    const kept = new Set(firstParent.map((c) => c.hash));
+    for (const c of firstParent) {
+      const first = c.parents[0];
+      // 每条的第一父提交（有的话）也在骨架里；第二父提交不在。
+      if (first !== undefined) expect(kept.has(first)).toBe(true);
+    }
+    const merge = firstParent.find((c) => c.parents.length > 1);
+    expect(merge?.parents.length).toBeGreaterThan(1);
+  });
+});

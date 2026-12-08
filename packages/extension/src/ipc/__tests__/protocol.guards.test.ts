@@ -75,6 +75,16 @@ describe("getSkeleton、getHeadBases 的 branches", () => {
     expect(parseParams("getSkeleton", { repo: "/r" })).toBeUndefined();
     expect(parseParams("getSkeleton", { repo: "/r", order: "--all" })).toBeUndefined();
   });
+
+  it("getSkeleton 的 firstParent：缺席或布尔值都收并原样交出，别的值拒收", () => {
+    const base = { repo: "/r", order: "date" };
+    expect(parseParams("getSkeleton", base)).toEqual(base);
+    expect(parseParams("getSkeleton", { ...base, firstParent: false })).toEqual({
+      ...base,
+      firstParent: false,
+    });
+    expect(parseParams("getSkeleton", { ...base, firstParent: 1 })).toBeUndefined();
+  });
 });
 
 describe("cherry-pick / revert 的提交", () => {

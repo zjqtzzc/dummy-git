@@ -301,13 +301,25 @@ function asCommitOrder(value: unknown): CommitOrder | undefined {
   }
 }
 
-/** `getSkeleton`：仓库、排序，外加可选的分支（同 `branchParams`）。 */
-function skeletonParams(
-  raw: Record<string, unknown>,
-): { repo: string; order: CommitOrder; branches?: readonly string[] } | undefined {
+/** `getSkeleton`：仓库、排序，外加可选的分支（同 `branchParams`）与 `firstParent`（给了就必须是布尔值）。 */
+function skeletonParams(raw: Record<string, unknown>):
+  | {
+      repo: string;
+      order: CommitOrder;
+      branches?: readonly string[];
+      firstParent?: boolean;
+    }
+  | undefined {
   const order = asCommitOrder(raw["order"]);
   const rest = branchParams(raw);
-  return order === undefined || rest === undefined ? undefined : { ...rest, order };
+  const firstParent = raw["firstParent"];
+  if (order === undefined || rest === undefined) return undefined;
+  if (firstParent !== undefined && typeof firstParent !== "boolean") return undefined;
+  return {
+    ...rest,
+    order,
+    ...(firstParent === undefined ? {} : { firstParent }),
+  };
 }
 
 /** `getHeadBases`（`getSkeleton` 也用）：仓库，外加可选的分支（给了就必须非空）。 */

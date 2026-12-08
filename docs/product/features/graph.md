@@ -9,7 +9,17 @@
 
 - 两种排序就是骨架命令的 `--date-order` 和 `--topo-order`（`getSkeleton` 的 `order`），切换就是换参数重取骨架，走现有的刷新（选中留着、视图不跳）。两种都保证父提交排在子提交之后，行号图照常算。
 - **和 IDEA 不一样**（2026-10-22 项目负责人定：先按 git 来）：IDEA 的 `Topologically` 是它自己的 IntelliSort，合并进来的那一支紧挨着排在合并提交下面；`--topo-order` 只保证同一支历史不和别的支穿插。IDEA 能这样做，是因为它把全部提交读进内存建成图，排序、过滤都在内存里算，切换不重跑 git。以后可能也迁到内存（`product/backlog.md`）。
-- 不做 IDEA 不是默认值时按钮上的小圆点（项目负责人定）。`Options` 一节（First Parent、隐藏合并提交）在需求池。
+- 不做 IDEA 不是默认值时按钮上的小圆点（项目负责人定）。
+
+## 隐藏合并提交、只看第一父提交
+
+Graph Options 里 `Sort` 下面另一节 `Options`，两个勾选项 `No Merges`、`First Parent`，各自开关、可以同时开，默认都关，存进 `viewState`（`logic/log/graphOptions.ts`）。名字同 IDEA（`VcsLogBundle.properties:244` 的 `No Merges`、`:324` 的 `First Parent`）。
+
+- No Merges 是页面里的筛选，和 Date、User 等条件一样从骨架里挑行（去掉不止一个父提交的），不重取骨架。图按完整的骨架算，合并提交两侧连虚线，车道与颜色不变。同 IDEA：`VcsLogFiltererImpl.kt` 的 `filterByParent` 在完整的图上按父提交个数挑候选，再照常建可见图。
+- 否决交给 git 的 `--no-merges`：它只把合并提交从输出里删掉，不改写子提交的父提交，合并点的子提交在骨架里找不到父提交，上下断开；断开后下面那段没有子提交、头上没有 ref，成了默认色的主链，图变灰。代价是合并提交照样占骨架一万条的名额，开 No Merges 时看到的历史短一些，IDEA 也是这样。
+- First Parent 是骨架命令的 `--first-parent`（`getSkeleton` 的 `firstParent`），切换同排序，换参数重取骨架：它是遍历方式，取回来以后分不出哪条是从第二父提交走到的，只能交给 git。关着时命令和原来一样。
+- First Parent 下合并提交仍列出全部父提交，第二父提交不在骨架里，图上照「父提交不在骨架里」画一段到行底渐隐的线（同骨架在一万条处截断）。
+- First Parent 是从每个起点各自沿第一父提交走。不按分支过滤时起点是全部分支，被合并进来的分支还在的话，它自己就是起点，那一支照样显示；要只看一条主线，配合 Branch 过滤只选那个分支。
 
 ## 宽度
 
