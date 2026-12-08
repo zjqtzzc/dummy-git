@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { assertNever, type Commit, MenuContextKey, RefKind } from "@dummy-git/shared";
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { codicon, type IconRef, IconSize } from "../logic/icons.js";
 import { ColumnHandle, type Columns, resizeColumns, restoreColumns } from "../logic/log/columns.js";
 import { commitMenuContext } from "../logic/log/commitMenu.js";
@@ -73,6 +73,11 @@ const viewportHeight = ref(0);
 
 const range = computed(() =>
   renderRange(scrollTop.value, viewportHeight.value, props.hashes.length),
+);
+// 筛选换了列表内容而滚动位置没变时，视口里是一批没取过详情的 hash：滚动与尺寸变化都不会发生，要在这里补报。
+watch(
+  () => props.hashes,
+  () => emit("visible", range.value),
 );
 const rows = computed(() =>
   props.hashes.slice(range.value.start, range.value.end).map((hash, i) => {
