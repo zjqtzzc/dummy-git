@@ -9,11 +9,11 @@ import { briefGitCommand } from "../ipc/brief.js";
 import { type Operations, tagged } from "../ipc/operation.js";
 
 /**
- * 「输出」里的 Make Idea Great Again。带级别的频道：每行自带时间戳与级别，
+ * 「输出」里的 MIGA。带级别的频道：每行自带时间戳与级别，
  * 同时写进窗口的日志目录（`Developer: Open Extension Logs Folder`），重新加载窗口后还找得回。
  */
 export function createLogChannel(): vscode.LogOutputChannel {
-  return vscode.window.createOutputChannel("Make Idea Great Again", { log: true });
+  return vscode.window.createOutputChannel("MIGA", { log: true });
 }
 
 /**
@@ -56,7 +56,7 @@ export async function logEnvironment(
   }
   channel.info(
     [
-      `Make Idea Great Again ${version}, VS Code ${vscode.version}`,
+      `MIGA ${version}, VS Code ${vscode.version}`,
       `remote: ${vscode.env.remoteName ?? "local"}, ${process.platform} ${process.arch} ${release()}`,
       `git: ${git} at ${gitPath}, locale ${LOCALE}`,
     ].join(" | "),

@@ -1,6 +1,6 @@
-# dummy-git 文档
+# 文档
 
-> 从这里开始。dummy-git 是一个 VS Code 扩展：照 IntelliJ IDEA 的 Git 工具窗口，做底部的 Log 面板和侧栏的 Commit 面板。
+> 从这里开始。本项目是一个 VS Code 扩展：照 IntelliJ IDEA 的 Git 工具窗口，做底部的 Log 面板和侧栏的 Commit 面板。
 > 文档写给接着开发的人（人或 AI）：要做什么、为什么这样做、按什么流程做。
 
 ## 先读这几份

@@ -11,7 +11,7 @@
 
 ## 0. 规模与定位对比
 
-| | vscode/extensions/git | git4idea (backend/src) | turtle_git 现状 |
+| | vscode/extensions/git | git4idea (backend/src) | 本项目现状 |
 | --- | --- | --- | --- |
 | 进程层 | `git.ts` 3431 行，`Git`+`Repository` 两个 class 混在一起 | `commands/` 目录约 30 个文件：`GitHandler` 609 行 + `GitImplBase` 540 行 + `GitLineHandler`/`GitTextHandler`/`BufferingTextSplitter`/`GitHandlerAuthenticationManager`（含原生 SSH、GPG pinentry）等 | `git/cli.ts` 176 行，一个 `GitCli` class（`stream()` 移除后） |
 | 命令分类 | 无系统化分类 | `GitCommand` 定义 40+ 个命令常量，每个自带 `LockingPolicy`（见 §2.3） | 无（M2 明确划出去，见 §2.3 末尾） |
@@ -34,11 +34,11 @@ vcs-log（独立产品线：api → graph-api → graph → impl，commit 图渲
 这一层已经在上次分析里展开过，本文重点放在下面这份三方参照资料里唯一能查到"底层怎么处理
 git CLI"真实细节的对象——git4idea 的 `commands/` 包。
 
-## 1.5 层级对照：turtle_git ↔ git4idea
+## 1.5 层级对照：本项目 ↔ git4idea
 
 > 我方结构与两条流的权威版本见 `refs/vscode.md` §6。此处只做**对照**。
 
-| turtle_git | 里程碑 | git4idea 对应物 | 备注 |
+| 本项目 | 里程碑 | git4idea 对应物 | 备注 |
 |---|---|---|---|
 | `git/cli.ts` | M2 ✅ | `GitHandler` 609 行 + `GitImplBase` 540 行 + `GitTextHandler`… | 它是 ~30 个文件的包，我们是 1 个文件 176 行；差额主要在认证与平台适配 |
 | `git/parsers/` | M3 ◐ | `GitLogParser` / `parseGitStatusOutput` / `BufferingTextSplitter` | 见 §2.4：它工作在已解码 `char[]`，我们在字节层 |
@@ -75,7 +75,7 @@ IntelliJ 全程在同一个 JVM 里，UI 与 backend 直接调用，**不存在�
 **数据流**：同一个问题，两家切在不同层次——
 
 ```
-turtle_git:  字节 ──[scan.ts 字节层切分]──► 解码 ──► 领域模型
+本项目:      字节 ──[scan.ts 字节层切分]──► 解码 ──► 领域模型
 git4idea:    字节 ──[平台库 OSProcessHandler 解码]──► char[] ──[BufferingTextSplitter 切行]──► 结构
 ```
 
@@ -86,7 +86,7 @@ IntelliJ 把第一层交给平台库、自己做第二层（`myBufferedCr` 状�
 **控制流**：闸门位置一致，驱动源不同——
 
 ```
-turtle_git:  repository.run(operation) ─► operation 队列 + ReadWriteLock ─► commands ─► cli
+本项目:      repository.run(operation) ─► operation 队列 + ReadWriteLock ─► commands ─► cli
 git4idea:    （调用方）─► GitImplBase.lock() 按 LockingPolicy 取锁 ─► GitHandler
 ```
 
@@ -98,22 +98,22 @@ git4idea:    （调用方）─► GitImplBase.lock() 按 LockingPolicy 取锁 �
 
 ### 2.1 环境变量策略
 
-| 关注点 | turtle_git (`GitCli`) | vscode (`git.ts`) | IntelliJ (`GitHandler`/`GitImplBase`) |
+| 关注点 | 本项目 (`GitCli`) | vscode (`git.ts`) | IntelliJ (`GitHandler`/`GitImplBase`) |
 | --- | --- | --- | --- |
 | 密码交互 | `GIT_TERMINAL_PROMPT=0` 强制关闭，交互式认证**直接快速失败**（`cli.ts:47`） | 同样关，但额外起 `askpassManager.ts` + IPC server，`GIT_ASKPASS` 指向脚本，真正接管认证弹窗（见 `refs/vscode.md` §3.6） | 同 vscode 思路但更完整：`GitHandlerAuthenticationManager.java` 接管 `GIT_ASKPASS`/`SSH_ASKPASS`，另有 `externalApp.nativessh.NativeSshAskPassAppHandler`（原生 SSH）与 GPG `PinentryService`（提交签名） |
 | optional locks | 按需由调用方通过 `ExecOptions.env` 传 `GIT_OPTIONAL_LOCKS=0`（`types.ts` 注释点名 status） | `git.ts:2745` | **不是硬编码**：`GitCommand.LockingPolicy.READ_OPTIONAL_LOCKING`（`GitCommand.java:99-107`），运行时按 `Registry.is("git.use.no.optional.locks")` + git 版本能力才加（`GitImplBase.java:205-209`） |
-| 分页器 | `GIT_PAGER=cat` 冗余保险（`cli.ts:49`） | 同 | 未见强制项，stdio 走管道非 tty，依赖 git 自身 `isatty` 探测——即 turtle_git 注释里说的"零成本冗余保险"，IntelliJ 选择不加这份保险 |
+| 分页器 | `GIT_PAGER=cat` 冗余保险（`cli.ts:49`） | 同 | 未见强制项，stdio 走管道非 tty，依赖 git 自身 `isatty` 探测——即本项目注释里说的"零成本冗余保险"，IntelliJ 选择不加这份保险 |
 | locale | `LC_ALL/LANG/LANGUAGE=en_US.UTF-8`（`cli.ts:50-53`），为 M4 错误匹配服务 | 同（`git.ts:697`） | 未见强制到 `en_US.UTF-8`；`GitExecutable.getLocaleEnv()` 按执行环境（本地/WSL）可变 |
 | 路径转义 | `GIT_CONFIG_PARAMETERS: "'core.quotepath=false'"`（环境变量） | 未查 | `-c core.quotepath=false` 作为**命令行参数**永远前置，还默认加 `-c log.showSignature=false`（`GitHandler.java:162-173`） |
 | 自定义变量注入点 | 无——`FORCED_ENV` 之外只有调用方传的 `options.env` | 无独立扩展点 | **有扩展点**：`VcsEnvCustomizer.EP_NAME`，允许第三方插件在跑 git 命令前改 env（`GitHandler.java:531-534`） |
 
 三家在"强制关掉交互式密码提示"上完全一致（三次独立验证同一结论）。但在
 "密码到底怎么真正拿到"上分两派——vscode 和 IntelliJ 都造了真·askpass，
-**turtle_git 目前只做了前一半（关掉），没做后一半（接管）**，见 §2.2。
+**本项目目前只做了前一半（关掉），没做后一半（接管）**，见 §2.2。
 
 ### 2.2 认证/密码交互——目前最大的功能缺口
 
-`GIT_TERMINAL_PROMPT=0` 只解决"不要卡死"，没解决"怎么输密码"。turtle_git 现状下，
+`GIT_TERMINAL_PROMPT=0` 只解决"不要卡死"，没解决"怎么输密码"。本项目现状下，
 任何需要交互认证的 push/fetch 会直接失败（非零退出码 + stderr 类似
 `could not read Username for 'https://...'`）。
 
@@ -125,7 +125,7 @@ vscode 和 IntelliJ 的做法一致：把 `GIT_ASKPASS`/`SSH_ASKPASS` 指向一�
 里得到独立印证**，且 IntelliJ 做得比 vscode 更全：还覆盖原生 SSH 和 GPG pinentry。
 说明这层的真实需求边界比"能不能推代码"更广——只要涉及签名提交，同样的坑会再出现一次。
 
-### 2.3 命令锁策略：`LockingPolicy`——turtle_git 完全没有的东西
+### 2.3 命令锁策略：`LockingPolicy`——本项目完全没有的东西
 
 `GitCommand.java:99-107` 给每个 git 子命令标注三态锁策略：
 
@@ -145,7 +145,7 @@ public static final GitCommand CLONE  = read("clone");  // 是写，但不会跟
 `.git/index.lock` 冲突——两个 git 进程同时想改 index 时，后来者会报
 `Unable to create '.git/index.lock': File exists.`
 
-turtle_git 的 `git/cli.ts` 在 M2 阶段明确把这类问题划出去（"进程层不认识
+本项目的 `git/cli.ts` 在 M2 阶段明确把这类问题划出去（"进程层不认识
 `status` 是什么"，`ExecOptions.env` 的注释），这个决定本身没错——但它目前只解决了
 "单条命令怎么跑"，没有解决"多条命令之间怎么不撞车"。**IntelliJ 的方案证明这需要一个
 系统化的命令分类表，而不是指望调用方各自记得加锁**。这是本次考古里 P0 级别的借鉴项，
@@ -153,18 +153,18 @@ turtle_git 的 `git/cli.ts` 在 M2 阶段明确把这类问题划出去（"进�
 
 ### 2.4 输出管道：字节 vs 字符，要不要留完整日志
 
-turtle_git 的 `execRaw` 先攒 `Buffer`（`stream` 已于 2026-09-17 移除，见 M2 设计稿 §5），理由：
+本项目的 `execRaw` 先攒 `Buffer`（`stream` 已于 2026-09-17 移除，见 M2 设计稿 §5），理由：
 "逐块解码会把跨块的多字节字符劈成两半"。IntelliJ 的 `GitTextHandler`/
 `BufferingTextSplitter`（`BufferingTextSplitter.java`）工作在**已解码的 `char[]`**上，
 把字节安全问题交给更底层的 `OSProcessHandler`；它自己要处理的是另一个边界情况——
 `\r`/`\n`/`\r\n` 换行符恰好卡在两次 `process()` 调用的边界上（`myBufferedCr` 状态位）。
 两者其实是同一个问题的两层："先解决字节不能被劈开，再解决行不能被劈开"，
-IntelliJ 把两层分给了平台库和自己的类，turtle_git 目前只做了第一层（M3 的 `parsers/`
+IntelliJ 把两层分给了平台库和自己的类，本项目目前只做了第一层（M3 的 `parsers/`
 应该会补第二层）。
 
 另一处显著差异：IntelliJ 有独立的 **Git Console 工具窗口**，通过另一个
 `GitLineHandlerListener`（`GitCommandOutputLogger`，`GitImplBase.java:378-417`）把每条
-命令的完整输出实时回显给用户，这是给高级用户排障用的常驻功能。turtle_git 的
+命令的完整输出实时回显给用户，这是给高级用户排障用的常驻功能。本项目的
 `makeLogOnce`（`cli.ts:79-93`）刻意**不记 stdout**（"它可能是几 MB 的 log 或文件内容"）。
 两者是不同的产品决策，不是谁更对——如果以后要做类似的"Git 操作面板"，IntelliJ 这条
 可以作为独立 P2 功能，不应该改动现有 logger 的"只记摘要"设计。
@@ -172,7 +172,7 @@ IntelliJ 把两层分给了平台库和自己的类，turtle_git 目前只做了
 ### 2.5 退出码语义
 
 完全一致：`GitCommandResult` 从不因非零退出码抛异常（`GitImplBase.java:223-227`
-直接把 `exitCode` 包进返回值），与 turtle_git `ExecResult`/`exec()` 的
+直接把 `exitCode` 包进返回值），与本项目 `ExecResult`/`exec()` 的
 "退出码是数据不是异常"是同一个判断（`types.ts:25` 的注释原文都可以互换）。
 
 额外的启发式：`GitImplBase` 有 `looksLikeProgress`/`looksLikeError`
@@ -181,7 +181,7 @@ IntelliJ 把两层分给了平台库和自己的类，turtle_git 目前只做了
 
 ### 2.6 取消/超时机制
 
-turtle_git：调用方传 `AbortSignal` → `child.kill()`。
+本项目：调用方传 `AbortSignal` → `child.kill()`。
 （原 `stream()` 里还有一层 `stdout.readableEnded` 判据，用来避免把"stdout 读完但
 进程还没来得及退出"误判成被杀——该方法已移除，这条经验记在 M2 设计稿 §5.4 的重建图纸里。）
 
@@ -193,7 +193,7 @@ IntelliJ：取消信号来自 IDE 全局的 `ProgressIndicator`/`ProcessCanceled
 
 ## 3. 值得借鉴的点（按优先级）
 
-- **P0：命令锁分类表 + 写锁串行化**（§2.3）。这是目前 turtle_git 唯一缺失、且
+- **P0：命令锁分类表 + 写锁串行化**（§2.3）。这是目前本项目唯一缺失、且
   IntelliJ/vscode 都独立实现了某种形式的机制（vscode 靠 `operation.ts` 的
   `OperationManager` 做类似的事，见 `refs/vscode.md` §2）。建议在 M2 之后、
   真正开始并发跑多条写命令之前补上，否则 push+commit 之类的组合操作会偶发
@@ -206,7 +206,7 @@ IntelliJ：取消信号来自 IDE 全局的 `ProgressIndicator`/`ProcessCanceled
   明显低于 P0/P1，且不应该改动现有 `logger` 的"只记摘要"策略。
 - **已相互印证、不用改的**：退出码是数据不是异常 / `core.quotepath=false` /
   强制关闭终端密码交互 / 字节优先于文本的解码顺序——三份参照资料一致同意，
-  进一步确认 turtle_git 现有 M2 设计方向是对的，不需要因为这次考古而返工。
+  进一步确认本项目现有 M2 设计方向是对的，不需要因为这次考古而返工。
 
 ## 4. 明确不借鉴 / 不适用
 
@@ -214,16 +214,16 @@ IntelliJ：取消信号来自 IDE 全局的 `ProgressIndicator`/`ProcessCanceled
   `features/` 目录的"自注册 handler"已经覆盖同等需求（见 `refs/vscode.md` §6）。
 - **`TrustedProjects` 工作区信任检查**——VSCode 自己有 workspace trust API，不需要重造。
 - **Windows `cmd.exe` caret 转义**（`GitHandler.escapeParameterIfNeeded`，仅当可执行文件
-  是 `.cmd` 时触发）——turtle_git `spawn` 不走 shell，正常情况用不上；但如果未来遇到
+  是 `.cmd` 时触发）——本项目 `spawn` 不走 shell，正常情况用不上；但如果未来遇到
   某些 Windows 包管理器（Scoop/Chocolatey）用 `.cmd` shim 包装 git，这是要重新踩的坑，
   先记一笔。
-- **`Registry`/`AdvancedSettings` 运行时功能开关体系**——量级远超 turtle_git 需求，
+- **`Registry`/`AdvancedSettings` 运行时功能开关体系**——量级远超本项目需求，
   VSCode 的 `workspace.getConfiguration()` 已经够用。
 
 ## 5. 交叉验证（三份参照资料同时得出的结论，可信度最高）
 
 - `GIT_TERMINAL_PROMPT=0`：vscode + IntelliJ（间接，通过接管 askpass 达到同等效果）
-  + turtle_git 自己的 M2 决策，三方一致。
+  + 本项目自己的 M2 决策，三方一致。
 - `core.quotepath=false`：vscode 用环境变量 `GIT_CONFIG_PARAMETERS`，IntelliJ 用
   `-c core.quotepath=false` 命令行参数，殊途同归。
 - 退出码是数据不是异常：三方一致，且 `GitCommand.STATUS`/`PUSH`/`CLONE` 的分类
@@ -347,7 +347,7 @@ IntelliJ：取消信号来自 IDE 全局的 `ProgressIndicator`/`ProcessCanceled
 
 ## 8. 待补充
 
-- [ ] `GitExecutableManager`（git 可执行文件探测、WSL 支持）与 turtle_git 未来
+- [ ] `GitExecutableManager`（git 可执行文件探测、WSL 支持）与本项目未来
       "`vscode/` 层探测 `gitPath`"设计的对照——本次未展开。
 - [ ] IntelliJ 的 `GIT_TRACE*` 环境变量诊断开关（`GitImplBase.java:252-271`），
-      是否值得给 turtle_git 加一个"诊断模式"。
+      是否值得给本项目加一个"诊断模式"。

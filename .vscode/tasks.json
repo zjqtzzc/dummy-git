@@ -11,7 +11,7 @@
     {
       "label": "watch:extension",
       "type": "shell",
-      "command": "pnpm --filter dummy-git run watch",
+      "command": "pnpm --filter make-idea-great-again run watch",
       "isBackground": true,
       // 内联而非用 $esbuild-watch：那个名字背后是第三方扩展
       // connor4312.esbuild-problem-matchers，没装的人 F5 直接解析失败。

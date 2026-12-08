@@ -1,6 +1,6 @@
 # 项目纪律
 
-> 本文是 **dummy-git 的强制约定**，人和 AI 会话都以此为准。
+> 本文是本项目的强制约定，人和 AI 会话都以此为准。
 > 本文只写 **规则**。「为什么」按归属分开写：功能的在 `docs/product/features/`，技术选型在 `docs/tech/architecture.md`，写法与做事的约定在 `docs/tech/decisions.md`；「做什么/什么时候做」在 `docs/product/roadmap.md`（以后可能做的在 `backlog.md`，永远不做的在 `never.md`）。
 > **写文档前先看 `docs/process/writing.md`「写在哪」**：一个事实只有一个家，别处写「见 ……」；代码里有的细节（命令行、参数、常量）不抄进文档。
 > 文档的导读与各文档的更新规则见 `docs/README.md`（新会话先读它）。
@@ -123,7 +123,7 @@ pnpm check    # = typecheck && lint && test && build
 
 ## G. 日志
 
-日志是给「出事以后」用的：看「输出」里的 Make Idea Great Again 就能还原发生了什么（记了什么、为什么，见 `docs/product/features/logging.md`）。
+日志是给「出事以后」用的：看「输出」里的 MIGA 就能还原发生了什么（记了什么、为什么，见 `docs/product/features/logging.md`）。
 
 1. **只在边界记，每件事记一次**：操作的三个入口（webview 请求、右键菜单、自动 Fetch 这类后台任务）、问用户的问答、git 命令、刷新、异常。功能代码里不散写日志。
 2. **每个操作两行**：开头（编号、入口、命令、参数）与结尾（结果摘要或错误、用时）。操作里发生的事都带它的编号。

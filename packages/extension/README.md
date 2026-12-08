@@ -16,4 +16,4 @@
 
 需要本机有 Git，VS Code 1.85 或更高。
 
-问题请开 [Issue](https://github.com/zjqtzzc/dummy-git/issues)。不保证会修，但说出来也许会让你好受一点。
+问题请开 [Issue](https://github.com/zjqtzzc/make-idea-great-again/issues)。不保证会修，但说出来也许会让你好受一点。

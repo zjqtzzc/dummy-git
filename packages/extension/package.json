@@ -28,10 +28,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/zjqtzzc/dummy-git.git"
+    "url": "https://github.com/zjqtzzc/make-idea-great-again.git"
   },
   "bugs": {
-    "url": "https://github.com/zjqtzzc/dummy-git/issues"
+    "url": "https://github.com/zjqtzzc/make-idea-great-again/issues"
   },
   "private": true,
   "engines": {
@@ -50,14 +50,14 @@
       "activitybar": [
         {
           "id": "dummyGitSidebar",
-          "title": "Make Idea Great Again",
+          "title": "MIGA",
           "icon": "resources/log.svg"
         }
       ],
       "panel": [
         {
           "id": "dummyGit",
-          "title": "Make Idea Great Again",
+          "title": "MIGA",
           "icon": "resources/log.svg"
         }
       ]
